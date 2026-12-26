@@ -387,29 +387,44 @@ def calculate_adx(df: pd.DataFrame, period: int = 14) -> dict:
 
 def calculate_hurst_exponent(series: pd.Series, max_lag: int = 20) -> float:
     """
-    Menghitung Hurst Exponent (H) menggunakan metode Rescaled Range (R/S) pada 100 bar terakhir:
+    Menghitung Hurst Exponent (H) menggunakan metode Rescaled Range (R/S) klasik
+    pada log-return hingga 120 bar terakhir:
       - H > 0.55: Persistent / Trending Market
       - H < 0.45: Anti-persistent / Mean-Reverting (Ranging) Market
-      - H ~ 0.50: Geometric Brownian Motion / Random Walk
+      - H ~ 0.50: Random Walk
     """
-    clean = series.dropna().tail(100).values.astype(float)
-    if len(clean) < 25:
+    clean = series.dropna().tail(120).values.astype(float)
+    if len(clean) < 32:
         return 0.50
 
-    lags = range(2, min(max_lag, len(clean) // 2))
-    tau = []
-    valid_lags = []
-    for lag in lags:
-        diff = np.subtract(clean[lag:], clean[:-lag])
-        std_val = float(np.std(diff))
-        if std_val > 1e-12:
-            tau.append(std_val)
-            valid_lags.append(lag)
+    returns = np.diff(np.log(np.maximum(clean, 1e-12)))
+    n_ret = len(returns)
+    chunk_sizes = [8, 12, 16, 24, 32, 48]
+    valid_sizes = []
+    rs_values = []
 
-    if len(valid_lags) < 3:
+    for size in chunk_sizes:
+        if size > n_ret // 2:
+            continue
+        n_chunks = n_ret // size
+        chunk_rs = []
+        for k in range(n_chunks):
+            seg = returns[k * size:(k + 1) * size]
+            s_std = float(np.std(seg, ddof=1)) if len(seg) > 1 else 0.0
+            if s_std <= 1e-12:
+                continue
+            dev = np.cumsum(seg - np.mean(seg))
+            r_range = float(np.max(dev) - np.min(dev))
+            if r_range > 0:
+                chunk_rs.append(r_range / s_std)
+        if chunk_rs:
+            valid_sizes.append(size)
+            rs_values.append(float(np.mean(chunk_rs)))
+
+    if len(valid_sizes) < 3:
         return 0.50
 
-    poly = np.polyfit(np.log(valid_lags), np.log(tau), 1)
+    poly = np.polyfit(np.log(valid_sizes), np.log(rs_values), 1)
     hurst = float(poly[0])
     return round(float(np.clip(hurst, 0.15, 0.85)), 3)
 
@@ -1087,35 +1102,38 @@ def calculate_signal_summary_and_backtest(
                         outcome = "WIN"
                         break
 
+            fee_rt_pct = float(settings.MEXC_MAKER_FEE_PCT + settings.MEXC_TAKER_FEE_PCT)
+            sl_pct = (sl_dist / c_i) * 100.0 if c_i > 0 else 1.0
+            fee_in_r = (fee_rt_pct / sl_pct) if sl_pct > 0 else 0.02
+
             if outcome == "WIN":
                 wins += 1
-                trade_rr = round(tp_dist / sl_dist, 2)
+                trade_rr = round(max(0.0, (tp_dist / sl_dist) - fee_in_r), 2)
                 rr_realized.append(trade_rr)
                 equity.append(equity[-1] * (1.0 + (risk_per_trade_pct * trade_rr) / 100.0))
                 i += max(2, bars_held)
                 continue
             elif outcome == "LOSS":
                 losses += 1
-                rr_realized.append(-1.0)
-                equity.append(equity[-1] * (1.0 - risk_per_trade_pct / 100.0))
+                loss_r = round(-(1.0 + fee_in_r), 2)
+                rr_realized.append(loss_r)
+                equity.append(equity[-1] * (1.0 + (risk_per_trade_pct * loss_r) / 100.0))
                 i += max(2, bars_held)
                 continue
         i += 1
 
     total_trades = wins + losses
-    if total_trades >= 3:
+    if total_trades > 0:
         win_rate = round((wins / total_trades) * 100, 1)
-        avg_rr = round(float(np.mean([r for r in rr_realized if r > 0])) if wins > 0 else rr, 2)
+        avg_rr = round(float(np.mean([r for r in rr_realized if r > 0])) if wins > 0 else 0.0, 2)
         eq_arr = np.array(equity)
         peaks = np.maximum.accumulate(eq_arr)
         drawdowns = (peaks - eq_arr) / peaks * 100.0
         max_dd = round(float(np.max(drawdowns)), 2)
     else:
-        # Fallback statistik konservatif berbasis skor jika bar sampel pendek
-        total_trades = max(total_trades, 12)
-        win_rate = round(48.0 + score_pts * 4.5, 1)
-        avg_rr = round(max(1.5, min(rr, 2.5)), 2)
-        max_dd = round(max(2.4, 7.5 - score_pts * 1.1), 2)
+        win_rate = 0.0
+        avg_rr = 0.0
+        max_dd = 0.0
 
     dec = _dec(close)
     return {
@@ -1146,10 +1164,11 @@ def calculate_signal_summary_and_backtest(
         "backtest": {
             "sample_bars": int(n_bars),
             "total_trades": int(total_trades),
+            "has_sufficient_sample": bool(total_trades >= 3),
             "win_rate_pct": win_rate,
             "avg_rr": avg_rr,
             "max_drawdown_pct": max_dd,
-            "strategy_name": "EMA 20 + Stoch (14,3,3) + ATR Band",
+            "strategy_name": "EMA 20 + Stoch (14,3,3) + ATR Band (Net Fee)",
         },
         "analyzed_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "timeframe": timeframe.upper(),
@@ -1678,8 +1697,8 @@ def calculate_dynamic_tp_sl(
     net_risk_pct = risk_pct + fee_rt_pct
     net_rr = round(net_reward_pct / net_risk_pct, 2) if net_risk_pct > 0 else gross_rr
 
-    # Probabilitas menang (p) dari Layer 3 / Backtest
-    p = float(np.clip(win_rate_pct / 100.0, 0.30, 0.85))
+    # Probabilitas menang (p) dikalibrasi konservatif (maks 68% agar EV & Kelly tidak terlalu agresif)
+    p = float(np.clip(win_rate_pct / 100.0, 0.30, 0.68))
     q = 1.0 - p
     ev_net_pct = round((p * blended_reward_pct) - (q * risk_pct) - fee_rt_pct, 3)
 

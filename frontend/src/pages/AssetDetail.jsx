@@ -227,11 +227,11 @@ export default function AssetDetail() {
   return (
     <div className="max-w-[1720px] mx-auto space-y-6 font-body select-none">
       {/* 1. TOP CONTEXT / TICKER BAR */}
-      <div className="w-full bg-surface-container rounded-xl p-5 border border-outline-variant/60 shadow-lg flex flex-col xl:flex-row items-start xl:items-center justify-between gap-6">
+      <div className="w-full clay-card rounded-2xl p-5 flex flex-col xl:flex-row items-start xl:items-center justify-between gap-6">
         <div className="flex flex-wrap items-center gap-6">
           {/* Asset Identity */}
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl bg-surface-container-highest flex items-center justify-center p-2.5 text-primary shadow-inner font-mono font-bold text-base">
+          <div className="flex items-center gap-3.5">
+            <div className="w-12 h-12 rounded-xl neu-inset flex items-center justify-center p-2.5 text-primary font-mono font-bold text-base">
               {symbol.split('_')[0].slice(0, 4)}
             </div>
             <div>
@@ -239,28 +239,28 @@ export default function AssetDetail() {
                 <h1 className="text-xl font-headline font-bold tracking-tight text-on-surface">
                   {overview.name || symbol}
                 </h1>
-                <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded bg-surface-container-highest text-on-surface-variant">
+                <span className="text-xs font-mono font-semibold px-2.5 py-0.5 rounded-md neu-inset text-on-surface-variant">
                   {symbol}
                 </span>
                 <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase border ${
                     feedStatus === 'LIVE_OK'
-                      ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                      ? 'bg-tertiary-container text-on-tertiary-container border-tertiary/30'
                       : feedStatus === 'SPOT_FALLBACK'
-                      ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
-                      : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                      ? 'bg-[#2a2112] text-[#e6b34b] border-[#e6b34b]/30'
+                      : 'bg-error-container text-on-error-container border-error/30'
                   }`}
                   title={`MEXC Data Integrity: ${feedStatus} (${dataAgeMs}ms)`}
                 >
-                  <span className={`w-1.5 h-1.5 rounded-full ${feedStatus === 'LIVE_OK' ? 'bg-emerald-400 animate-pulse' : feedStatus === 'STALE_HALTED' ? 'bg-rose-400' : 'bg-amber-400'}`} />
+                  <span className={`w-1.5 h-1.5 rounded-full ${feedStatus === 'LIVE_OK' ? 'bg-primary animate-pulse' : feedStatus === 'STALE_HALTED' ? 'bg-error' : 'bg-[#e6b34b]'}`} />
                   {feedStatus}
                 </span>
               </div>
-              <div className="flex items-center gap-2 mt-0.5 text-xs font-mono text-on-surface-variant">
+              <div className="flex items-center gap-2 mt-1 text-xs font-mono text-on-surface-variant">
                 <span>{isSpot ? 'MEXC Spot Market (USDT)' : 'MEXC USDT-M Perpetual Futures'}</span>
                 <span className="text-outline">/</span>
-                <span className="text-tertiary flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-tertiary animate-pulse" />
+                <span className="text-primary font-medium flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
                   {isSpot ? `0% Maker Fee • Spot Orderbook (${dataAgeMs}ms)` : `0% Maker Fee • Fair Price SL Guard (${dataAgeMs}ms)`}
                 </span>
               </div>
@@ -273,8 +273,8 @@ export default function AssetDetail() {
               {formatCurrency(currentPrice, 'crypto', symbol)}
             </span>
             <div
-              className={`flex items-center gap-1 text-sm font-mono font-semibold px-2 py-0.5 rounded ${
-                isPos ? 'text-tertiary bg-tertiary-container/30' : 'text-error bg-error-container'
+              className={`flex items-center gap-1 text-sm font-mono font-semibold px-2.5 py-0.5 rounded-lg border ${
+                isPos ? 'text-on-tertiary-container bg-tertiary-container border-tertiary/30' : 'text-on-error-container bg-error-container border-error/30'
               }`}
             >
               <span className="material-symbols-outlined text-sm font-bold">
@@ -285,23 +285,23 @@ export default function AssetDetail() {
           </div>
 
           {/* Fast Stats Strip */}
-          <div className="hidden md:flex items-center gap-6 pl-4 border-l border-outline-variant/40 text-xs font-mono">
+          <div className="hidden md:flex items-center gap-6 pl-4 border-l border-white/[0.08] text-xs font-mono">
             <div>
               <div className="text-[10px] uppercase text-secondary font-semibold">24h Turnover</div>
-              <div className="text-on-surface font-medium mt-0.5">
+              <div className="text-on-surface font-semibold mt-0.5">
                 {rawVolume > 0 ? `$${(rawVolume / 1e6).toFixed(1)}M` : '-'}
               </div>
             </div>
             <div>
               <div className="text-[10px] uppercase text-secondary font-semibold">24h High / Low</div>
-              <div className="text-on-surface font-medium mt-0.5">
+              <div className="text-on-surface font-semibold mt-0.5">
                 {overview.high_24h ? formatCurrency(overview.high_24h, 'crypto', symbol) : '-'} <span className="text-secondary">/</span>{' '}
                 {overview.low_24h ? formatCurrency(overview.low_24h, 'crypto', symbol) : '-'}
               </div>
             </div>
             <div>
               <div className="text-[10px] uppercase text-secondary font-semibold">Funding / 8h</div>
-              <div className={`font-medium mt-0.5 ${(derivatives?.funding_rate_pct || 0) < 0 ? 'text-emerald-400' : 'text-amber-300'}`}>
+              <div className={`font-semibold mt-0.5 ${(derivatives?.funding_rate_pct || 0) < 0 ? 'text-tertiary' : 'text-[#e6b34b]'}`}>
                 {derivatives?.funding_rate_pct !== undefined
                   ? `${derivatives.funding_rate_pct >= 0 ? '+' : ''}${Number(derivatives.funding_rate_pct).toFixed(4)}%`
                   : '+0.0100%'}
@@ -309,7 +309,7 @@ export default function AssetDetail() {
             </div>
             <div>
               <div className="text-[10px] uppercase text-secondary font-semibold">ATR (14)</div>
-              <div className="text-tertiary font-medium mt-0.5">
+              <div className="text-primary font-semibold mt-0.5">
                 {layer1?.atr ?? '-'}
               </div>
             </div>
@@ -317,10 +317,10 @@ export default function AssetDetail() {
         </div>
 
         {/* Action buttons */}
-        <div className="flex items-center gap-2.5 w-full xl:w-auto justify-end">
+        <div className="flex items-center gap-2.5 w-full xl:w-auto justify-end shrink-0">
           <button
             onClick={() => navigate(-1)}
-            className="px-3.5 py-2 rounded-lg bg-surface-container-highest text-xs font-medium text-on-surface hover:bg-surface-bright transition-colors flex items-center gap-1.5 border border-outline-variant/40 font-mono"
+            className="px-4 py-2 rounded-lg neu-btn text-xs font-semibold text-on-surface flex items-center gap-1.5 font-mono cursor-pointer whitespace-nowrap shrink-0"
             title="Kembali ke Screener Pola"
           >
             <span className="material-symbols-outlined text-[16px]">arrow_back</span>
@@ -328,7 +328,7 @@ export default function AssetDetail() {
           </button>
           <Link
             to="/crypto"
-            className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-container text-xs font-semibold text-on-primary transition-all shadow-md flex items-center gap-1.5 font-mono"
+            className="px-4 py-2 rounded-lg clay-btn-primary text-xs font-bold flex items-center gap-1.5 font-mono whitespace-nowrap shrink-0"
           >
             <span className="material-symbols-outlined text-[16px]">draw</span>
             <span>Draw Pattern</span>
@@ -336,76 +336,73 @@ export default function AssetDetail() {
         </div>
       </div>
 
-      {/* 1B. MEXC DATA CIRCUIT BREAKER BANNER (Jika STALE_HALTED atau Basis Dislocation) */}
+      {/* 1B. MEXC DATA CIRCUIT BREAKER BANNER */}
       {(!isTradable || feedStatus === 'STALE_HALTED') && (
-        <div className="w-full bg-rose-500/15 border border-rose-500/40 rounded-xl px-4 py-3 flex items-center justify-between gap-3 text-xs font-mono text-rose-300">
+        <div className="w-full bg-error-container border border-error/35 rounded-xl px-4 py-3 flex items-center justify-between gap-3 text-xs font-mono text-on-error-container">
           <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-rose-400 text-[18px]">gpp_maybe</span>
+            <span className="material-symbols-outlined text-error text-[18px]">gpp_maybe</span>
             <span>
               <strong>MEXC Circuit Breaker Aktif (STALE_HALTED):</strong>{' '}
               {dataIntegrity?.halt_reason || 'Umur data melebihi batas 60 detik atau deviasi Fair Price vs Last Price melampaui 0.25%. Rekomendasi eksekusi ditangguhkan sementara.'}
             </span>
           </div>
-          <span className="px-2 py-0.5 rounded bg-rose-500/25 text-rose-300 font-bold uppercase shrink-0">
+          <span className="px-2.5 py-0.5 rounded-md bg-black/30 text-error font-bold uppercase shrink-0">
             TRADING HALTED
           </span>
         </div>
       )}
 
-      {/* 2. PATTERN CONFIRMATION BANNER (Jika Pola Terdeteksi / Dipilih) */}
+      {/* 2. PATTERN CONFIRMATION BANNER */}
       {activePattern && (
-        <div className="w-full bg-gradient-to-r from-surface-container via-surface-container to-surface-container-high rounded-xl p-5 border border-outline-variant/60 shadow-lg relative overflow-hidden">
-          <div className="absolute -right-12 -top-12 w-48 h-48 bg-primary/10 rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute -left-12 -bottom-12 w-48 h-48 bg-tertiary/10 rounded-full blur-3xl pointer-events-none" />
+        <div className="w-full clay-card rounded-2xl p-5 relative overflow-hidden">
+          <div className="absolute -right-12 -top-12 w-48 h-48 bg-[#bafa1e]/10 rounded-full blur-3xl pointer-events-none" />
+          <div className="absolute -left-12 -bottom-12 w-48 h-48 bg-[#4ade80]/10 rounded-full blur-3xl pointer-events-none" />
 
           <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5 relative z-10">
             <div className="space-y-2 max-w-4xl">
               <div className="flex flex-wrap items-center gap-2.5">
-                <div className="flex items-center gap-2 bg-primary-container/20 text-primary px-2.5 py-1 rounded-md text-xs font-mono font-semibold border border-primary/30">
+                <div className="flex items-center gap-2 bg-primary-fixed text-primary px-3 py-1 rounded-md text-xs font-mono font-semibold border border-primary/30">
                   <span className="material-symbols-outlined text-sm animate-pulse">auto_awesome</span>
                   <span>{queryPattern || patternResult ? `Pola Terkonfirmasi: ${activePattern}` : `Pola Algoritmik: ${activePattern}`}</span>
                 </div>
                 {layer1?.type && (
-                  <span className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold ${
+                  <span className={`px-2.5 py-0.5 rounded-md text-[11px] font-mono font-bold border ${
                     layer1.type.toLowerCase().includes('bull')
-                      ? 'bg-tertiary-container/30 text-tertiary border border-tertiary/20'
-                      : 'bg-error-container text-error border border-error/20'
+                      ? 'bg-tertiary-container text-on-tertiary-container border-tertiary/30'
+                      : 'bg-error-container text-on-error-container border-error/30'
                   }`}>
                     {layer1.type}
                   </span>
                 )}
-                {/* Posisi Trading Badge: LONG vs SHORT */}
-                <span className={`px-2.5 py-0.5 rounded text-[11px] font-mono font-bold flex items-center gap-1 ${
+                <span className={`px-3 py-0.5 rounded-md text-[11px] font-mono font-bold flex items-center gap-1 border ${
                   isBearish
-                    ? 'bg-red-500/20 text-red-400 border border-red-500/40'
-                    : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                    ? 'bg-error-container text-on-error-container border-error/30'
+                    : 'bg-tertiary-container text-on-tertiary-container border-tertiary/30'
                 }`}>
                   <span className="material-symbols-outlined text-[14px]">
                     {isBearish ? 'trending_down' : 'trending_up'}
                   </span>
                   <span>{isBearish ? 'POSISI: SHORT / SELL' : 'POSISI: LONG / BUY'}</span>
                 </span>
-                <span className="px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-surface-container-highest text-primary border border-outline-variant/40">
+                <span className="px-2.5 py-0.5 rounded-md text-[11px] font-mono font-semibold neu-inset text-primary">
                   {patternResult?.match_score
                     ? `Kemiripan Vektor: ${Math.round(patternResult.match_score * 100)}%`
                     : layer1?.confidence
                     ? `Keyakinan Algoritma: ${layer1.confidence > 1 ? Math.round(layer1.confidence) : Math.round(layer1.confidence * 100)}%`
                     : 'Deteksi SciPy Teruji'}
                 </span>
-                <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-surface-container-highest text-on-surface-variant">
+                <span className="px-2.5 py-0.5 rounded-md text-[11px] font-mono font-medium neu-inset text-on-surface-variant">
                   ATR: {layer1?.atr || '0.00'}
                 </span>
               </div>
 
-              <p className="text-xs text-on-surface-variant leading-relaxed">
-                {queryPattern || patternResult
-                  ? `Sistem otomatis menerapkan timeframe ${period.toUpperCase()} mengikuti pola pergerakan harga yang diinput pada Draw Pattern Search.`
-                  : `Pola ${activePattern} dideteksi secara otomatis oleh mesin kuantitatif SciPy pada pergerakan harga ${period.toUpperCase()}. Target ${isBearish ? 'Breakdown (Take Profit Short di bawah entry)' : 'Breakout (Take Profit Long di atas entry)'} dan Stop Loss dikalkulasi secara dinamis menggunakan volatilitas ATR 14 periode dan level swing harga.`}
+              <p className="text-xs font-mono text-on-surface-variant">
+                TF {period.toUpperCase()} • Target {isBearish ? 'Breakdown' : 'Breakout'} &amp; Protected SL dinamis (ATR 14)
               </p>
             </div>
 
             {/* Breakout / Breakdown Levels Callout */}
-            <div className="flex items-center gap-4 bg-surface-container-lowest/80 p-3.5 rounded-lg w-full lg:w-auto justify-between lg:justify-start shrink-0 border border-outline-variant/40 font-mono">
+            <div className="flex items-center gap-4 neu-inset p-4 rounded-xl w-full lg:w-auto justify-between lg:justify-start shrink-0 font-mono">
               <div>
                 <div className="text-[10px] uppercase tracking-wider text-secondary">
                   {isBearish ? 'Target Breakdown (TP)' : 'Target Breakout (TP)'}
@@ -419,7 +416,7 @@ export default function AssetDetail() {
                     : formatCurrency(currentPrice * (isBearish ? 0.95 : 1.05), overview.type, symbol)}
                 </div>
               </div>
-              <div className="h-8 w-px bg-outline-variant/60" />
+              <div className="h-8 w-px bg-white/[0.08]" />
               <div>
                 <div className="text-[10px] uppercase tracking-wider text-secondary">Stop Loss (ATR)</div>
                 <div className="text-sm font-bold text-error mt-0.5 flex items-center gap-1">
@@ -431,7 +428,7 @@ export default function AssetDetail() {
                     : formatCurrency(currentPrice * (isBearish ? 1.03 : 0.97), overview.type, symbol)}
                 </div>
               </div>
-              <div className="h-8 w-px bg-outline-variant/60 hidden sm:block" />
+              <div className="h-8 w-px bg-white/[0.08] hidden sm:block" />
               <div className="hidden sm:block">
                 <div className="text-[10px] uppercase tracking-wider text-secondary">Risk / Reward</div>
                 <div className="text-sm font-bold text-primary mt-0.5">
@@ -445,23 +442,22 @@ export default function AssetDetail() {
 
       {/* 3. DUAL CHART ENGINE & ANALYSIS PANELS */}
       {loading ? (
-        <div className="py-24 text-center space-y-3 bg-surface-container rounded-xl border border-outline-variant/50">
+        <div className="py-24 text-center space-y-3 clay-card rounded-2xl">
           <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-xs font-mono text-on-surface-variant">
             Memuat analisis kuantitatif multi-layer & live candlestick...
           </p>
         </div>
       ) : error ? (
-        <div className="p-6 rounded-xl bg-error-container text-on-error-container border border-error/30 text-center text-sm font-mono">
+        <div className="p-6 rounded-2xl bg-error-container text-on-error-container border border-error/35 text-center text-sm font-mono">
           {error}
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Left 2 Cols: Dual Chart Engine */}
           <div className="lg:col-span-2 space-y-5">
-            {/* Chart Engine Switcher & Timeframe Toolbar (Dekat dengan Grafik) */}
-            <div className="bg-surface-container rounded-xl p-3 border border-outline-variant/60 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3 font-mono">
-              {/* Engine Switcher */}
+            {/* Chart Engine Switcher & Timeframe Toolbar */}
+            <div className="clay-card rounded-2xl p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 font-mono">
               <div className="flex items-center gap-1.5 text-xs flex-wrap">
                 <span className="text-on-surface-variant font-semibold uppercase text-[11px] mr-1 hidden sm:inline">
                   Engine:
@@ -469,24 +465,24 @@ export default function AssetDetail() {
                 {patternResult && (
                   <button
                     onClick={() => setChartView('pattern')}
-                    className={`px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center gap-1.5 ${
+                    className={`px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
                       chartView === 'pattern'
-                        ? 'bg-primary text-on-primary shadow-md ring-2 ring-primary/40 font-bold'
-                        : 'bg-surface-container-high text-on-surface-variant hover:text-on-surface border border-outline-variant/40'
+                        ? 'clay-btn-primary text-[#090c08] font-bold'
+                        : 'neu-btn text-on-surface-variant hover:text-on-surface'
                     }`}
-                    title="Tampilkan grafik formasi lilin candlestick dan kurva pola kuning hasil pencocokan"
+                    title="Tampilkan grafik formasi lilin candlestick dan kurva pola hasil pencocokan"
                   >
-                    <span className="material-symbols-outlined text-[16px] text-yellow-400">auto_awesome</span>
+                    <span className={`material-symbols-outlined text-[16px] ${chartView === 'pattern' ? 'text-[#090c08]' : 'text-primary'}`}>auto_awesome</span>
                     <span>🎯 Formasi Pola Match ({patternResult.candle_count || patternResult.candles?.length || 60} Bar)</span>
                     <span className="w-1.5 h-1.5 rounded-full bg-tertiary animate-pulse" />
                   </button>
                 )}
                 <button
                   onClick={() => setChartView('quant')}
-                  className={`px-3 py-1.5 rounded-lg font-semibold transition-colors flex items-center gap-1.5 ${
+                  className={`px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
                     chartView === 'quant'
-                      ? 'bg-primary text-on-primary shadow-sm'
-                      : 'bg-surface-container-high text-on-surface-variant hover:text-on-surface'
+                      ? 'clay-btn-primary text-[#090c08]'
+                      : 'neu-btn text-on-surface-variant hover:text-on-surface'
                   }`}
                 >
                   <span className="material-symbols-outlined text-[15px]">candlestick_chart</span>
@@ -494,10 +490,10 @@ export default function AssetDetail() {
                 </button>
                 <button
                   onClick={() => setChartView('official')}
-                  className={`px-3 py-1.5 rounded-lg font-semibold transition-colors flex items-center gap-1.5 ${
+                  className={`px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
                     chartView === 'official'
-                      ? 'bg-primary text-on-primary shadow-sm'
-                      : 'bg-surface-container-high text-on-surface-variant hover:text-on-surface'
+                      ? 'clay-btn-primary text-[#090c08]'
+                      : 'neu-btn text-on-surface-variant hover:text-on-surface'
                   }`}
                 >
                   <span className="material-symbols-outlined text-[15px]">show_chart</span>
@@ -505,12 +501,12 @@ export default function AssetDetail() {
                 </button>
               </div>
 
-              {/* Timeframe Selector (Dekat dengan Grafik) */}
+              {/* Timeframe Selector */}
               <div className="flex items-center gap-2">
                 <span className="text-[11px] text-on-surface-variant uppercase font-semibold hidden md:inline">
                   Timeframe:
                 </span>
-                <div className="flex items-center bg-surface-container-lowest p-1 rounded-lg border border-outline-variant/50 overflow-x-auto">
+                <div className="flex items-center neu-inset p-1 rounded-xl overflow-x-auto">
                   {['1s', '1m', '5m', '15m', '30m', '1h', '4h', '1d'].map((tf) => {
                     const isActive = period === tf;
                     const isSecond = tf === '1s';
@@ -523,41 +519,41 @@ export default function AssetDetail() {
                             setChartView('quant');
                           }
                         }}
-                        className={`px-2 sm:px-2.5 py-1.5 rounded-md text-xs font-mono transition-all flex items-center gap-1 ${
+                        className={`px-2.5 py-1 rounded-lg text-xs font-mono transition-all flex items-center gap-1 cursor-pointer ${
                           isActive
-                            ? 'bg-primary text-on-primary font-bold shadow'
+                            ? 'clay-btn-primary text-[#090c08] font-bold'
                             : isSecond
-                            ? 'text-yellow-400 hover:text-yellow-300 hover:bg-surface-container'
-                            : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
+                            ? 'text-[#e6b34b] hover:text-on-surface'
+                            : 'text-on-surface-variant hover:text-on-surface'
                         }`}
                         title={isSecond ? 'Ultra High-Frequency 1 Detik Scalp' : `Scalping Timeframe ${tf.toUpperCase()}`}
                       >
                         {isSecond && <span>⚡</span>}
                         <span>{tf.toUpperCase()}</span>
-                        {isActive && <span className="w-1.5 h-1.5 rounded-full bg-tertiary animate-pulse" />}
+                        {isActive && <span className="w-1.5 h-1.5 rounded-full bg-[#090c08] animate-pulse" />}
                       </button>
                     );
                   })}
                 </div>
-                <span className="text-[11px] text-tertiary hidden xl:flex items-center gap-1 ml-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-tertiary animate-pulse" />
+                <span className="text-[11px] text-primary font-semibold hidden xl:flex items-center gap-1 ml-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
                   Synced
                 </span>
               </div>
             </div>
 
             {/* Candlestick Chart Window */}
-            <div className="bg-surface-container rounded-xl p-4 border border-outline-variant/60 shadow-md">
+            <div className="clay-card rounded-2xl p-4">
               {chartView === 'pattern' && patternResult ? (
                 <div className="space-y-3">
                   {/* Pattern Header Info Banner */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-lg bg-surface-container-highest/60 border border-outline-variant/40 text-xs font-mono">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl neu-inset text-xs font-mono">
                     <div className="flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-tertiary animate-ping" />
+                      <span className="w-2 h-2 rounded-full bg-primary animate-ping" />
                       <span className="text-on-surface font-semibold">
                         Grafik Formasi Pola Terverifikasi: <span className="text-primary">{patternResult.pattern_name || activePattern || 'Pola Geometris'}</span>
                       </span>
-                      <span className="px-1.5 py-0.5 rounded bg-surface-container text-[11px] text-on-surface-variant border border-outline-variant/40">
+                      <span className="px-2 py-0.5 rounded-md bg-surface-container-high text-[11px] text-on-surface-variant border border-white/10">
                         {patternResult.candle_count || patternResult.candles?.length || 60} Bar Candlestick
                       </span>
                     </div>
@@ -609,17 +605,14 @@ export default function AssetDetail() {
               )}
             </div>
 
-            {/* Panel Ringkasan Analisa & Kredibilitas (Fase 2 & Fase 4 perbaikan analisa.md) */}
             <SignalSummaryPanel
               technicalData={layer1}
               currentPrice={currentPrice}
               timeframe={period}
             />
 
-            {/* Layer 1 Technical Indicators Panel */}
             <IndicatorsPanel technicalData={layer1} />
 
-            {/* Historical Similarity Fractal Panel */}
             <SimilarityPanel
               symbol={symbol}
               period={period}
@@ -627,9 +620,8 @@ export default function AssetDetail() {
             />
           </div>
 
-          {/* Right Col: Layer 2 (MEXC Derivatives & Orderflow) + Layer 3 (AI Synthesis) */}
+          {/* Right Col */}
           <div className="space-y-5">
-            {/* AI Narrative Synthesis & 0% Maker Fee Execution Card */}
             <AISummaryCard
               symbol={symbol}
               aiSummary={aiSummary}
@@ -639,7 +631,6 @@ export default function AssetDetail() {
               executionPlan={executionPlan}
             />
 
-            {/* Layer 2: MEXC Derivatives & Orderflow Microstructure Panel */}
             <DerivativesPanel
               derivatives={derivatives}
               executionPlan={executionPlan}
@@ -647,26 +638,25 @@ export default function AssetDetail() {
               symbol={symbol}
             />
 
-            {/* On-Chain & GitHub Dev Metrics (Secondary Context) */}
             <DevActivityChart
               devData={layer2?.dev_metrics}
               onChainData={layer2?.on_chain}
             />
 
             {/* Popular Asset Fast Switcher */}
-            <div className="bg-surface-container rounded-xl p-4 border border-outline-variant/60 shadow-sm space-y-2.5">
+            <div className="clay-card rounded-2xl p-5 space-y-3">
               <span className="text-xs font-mono font-semibold uppercase text-on-surface-variant block">
                 Pindah Cepat Simbol Kuantitatif
               </span>
-              <div className="grid grid-cols-2 gap-2 font-mono text-xs">
+              <div className="grid grid-cols-2 gap-2.5 font-mono text-xs">
                 {POPULAR_ASSETS.map((ast) => (
                   <button
                     key={ast.symbol}
                     onClick={() => navigate(`/analysis/${encodeURIComponent(ast.symbol)}?timeframe=${period}`)}
-                    className={`px-3 py-2 rounded-lg text-left transition-colors border ${
+                    className={`px-3 py-2.5 rounded-xl text-left transition-all cursor-pointer ${
                       ast.symbol === symbol
-                        ? 'bg-primary text-on-primary font-bold border-primary'
-                        : 'bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface border-outline-variant/40'
+                        ? 'clay-btn-primary text-[#090c08] font-bold'
+                        : 'neu-btn text-on-surface-variant hover:text-on-surface'
                     }`}
                   >
                     {ast.label}

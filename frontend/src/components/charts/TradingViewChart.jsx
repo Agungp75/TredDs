@@ -120,19 +120,19 @@ function formatVolShort(v) {
 // - Biru (#3b82f6)   : Entry
 // - Abu-abu (#94a3b8): Referensi (Fib, EMA, Tren)
 const COLOR_SEMANTICS = {
-  SL: '#ef4444',      // Merah = Stop Loss / Risiko
-  TP: '#10b981',      // Hijau = Take Profit / Target
-  ENTRY: '#3b82f6',   // Biru  = Entry
-  REF: '#94a3b8',     // Abu-abu = Referensi (EMA, Fib, Trend)
-  REF_DIM: '#64748b', // Abu-abu redup untuk garis pendukung
+  SL: '#f05a66',      // Coral Rose = Stop Loss / Risiko
+  TP: '#4ade80',      // Mint Emerald = Take Profit / Target
+  ENTRY: '#38bdf8',   // Electric Sky Blue = Entry
+  REF: '#95a09a',     // Muted Sage Gray = Referensi (EMA, Fib, Trend)
+  REF_DIM: '#5c6660', // Slate redup untuk garis pendukung
 };
 
 const DEFAULT_STOCH_CONFIG = {
   kLength: 14,
   kSmoothing: 3,
   dSmoothing: 3,
-  kColor: '#2962FF',
-  dColor: '#FF6D00',
+  kColor: '#38bdf8',
+  dColor: '#e6b34b',
   showK: true,
   showD: true,
   upperBand: 80,
@@ -258,7 +258,7 @@ const TradingViewChart = React.memo(function TradingViewChart({
     return candlesSource.map((d) => ({
       time: normalizeTime(d.time),
       value: Number(d.volume) || 0,
-      color: Number(d.close) >= Number(d.open) ? 'rgba(16, 185, 129, 0.25)' : 'rgba(239, 68, 68, 0.25)',
+      color: Number(d.close) >= Number(d.open) ? 'rgba(74, 222, 128, 0.25)' : 'rgba(240, 90, 102, 0.25)',
     }));
   }, [candlesSource]);
 
@@ -601,34 +601,34 @@ const TradingViewChart = React.memo(function TradingViewChart({
       width: container.clientWidth,
       height: activeHeight,
       layout: {
-        background: { type: ColorType.Solid, color: '#09090b' },
-        textColor: '#a1a1aa',
+        background: { type: ColorType.Solid, color: '#0b0e0d' },
+        textColor: '#95a09a',
       },
       grid: {
-        vertLines: { color: 'rgba(39, 39, 42, 0.35)' },
-        horzLines: { color: 'rgba(39, 39, 42, 0.35)' },
+        vertLines: { color: 'rgba(255, 255, 255, 0.045)' },
+        horzLines: { color: 'rgba(255, 255, 255, 0.045)' },
       },
       crosshair: {
         mode: 0,
         vertLine: {
-          color: '#52525b',
+          color: '#5c6660',
           width: 1,
           style: LineStyle.Dashed,
         },
         horzLine: {
-          color: '#52525b',
+          color: '#5c6660',
           width: 1,
           style: LineStyle.Dashed,
         },
       },
       timeScale: {
-        borderColor: '#27272a',
+        borderColor: '#252d28',
         timeVisible: true,
         secondsVisible: period === '1s' || period === '1m',
         rightOffset: 16,
       },
       rightPriceScale: {
-        borderColor: '#27272a',
+        borderColor: '#252d28',
         autoScale: true,
         scaleMargins: {
           top: 0.08,
@@ -642,13 +642,13 @@ const TradingViewChart = React.memo(function TradingViewChart({
 
     // 1. Series Candlestick (Dilengkapi autoscaleInfoProvider agar Garis SL, Entry Zone, dan TP selalu masuk di dalam layar!)
     const candleSeries = chart.addSeries(CandlestickSeries, {
-      upColor: '#10b981',
-      downColor: '#ef4444',
+      upColor: '#4ade80',
+      downColor: '#f05a66',
       borderVisible: true,
-      borderUpColor: '#10b981',
-      borderDownColor: '#ef4444',
-      wickUpColor: '#10b981',
-      wickDownColor: '#ef4444',
+      borderUpColor: '#4ade80',
+      borderDownColor: '#f05a66',
+      wickUpColor: '#4ade80',
+      wickDownColor: '#f05a66',
       lastValueVisible: true,
       priceLineVisible: false,
       priceFormat: {
@@ -1078,7 +1078,7 @@ const TradingViewChart = React.memo(function TradingViewChart({
       volumeSeriesRef.current.update({
         time: nextCandle.time,
         value: liveTick.volume,
-        color: p >= nextCandle.open ? 'rgba(16, 185, 129, 0.25)' : 'rgba(239, 68, 68, 0.25)',
+        color: p >= nextCandle.open ? 'rgba(74, 222, 128, 0.25)' : 'rgba(240, 90, 102, 0.25)',
       });
     }
     syncOverlaysRef.current();
@@ -1106,13 +1106,13 @@ const TradingViewChart = React.memo(function TradingViewChart({
   const getBadgeStyle = (category) => {
     switch (category) {
       case 'SL':
-        return 'bg-red-950/95 text-red-200 border-red-500/80 shadow-red-950/50';
+        return 'bg-error-container text-on-error-container border-error/30 clay-pill';
       case 'TP':
-        return 'bg-emerald-950/95 text-emerald-200 border-emerald-500/80 shadow-emerald-950/50';
+        return 'bg-tertiary-container text-on-tertiary-container border-tertiary/30 clay-pill';
       case 'ENTRY':
-        return 'bg-blue-950/95 text-blue-200 border-blue-500/80 shadow-blue-950/50';
+        return 'bg-[#122026] text-[#7dd3fc] border-[#38bdf8]/30 clay-pill';
       default:
-        return 'bg-slate-900/95 text-slate-300 border-slate-600/80 shadow-slate-950/50';
+        return 'bg-surface-container-high text-on-surface-variant border-white/[0.12] clay-pill';
     }
   };
 
@@ -1138,35 +1138,35 @@ const TradingViewChart = React.memo(function TradingViewChart({
   };
 
   return (
-    <div className="w-full relative rounded-2xl overflow-hidden border border-slate-800/80 bg-[#090d16] shadow-2xl">
+    <div className="w-full relative rounded-2xl overflow-hidden neu-inset">
       {/* Top Toolbar: OHLCV + Volume dengan Konteks + Mode Simple/Detail & Toggle Layer */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-900/95 border-b border-slate-800/80 backdrop-blur-md">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-surface-container-high/90 border-b border-outline-variant/60 backdrop-blur-md">
         {displayOhlc ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono">
-            <span className="text-slate-400">
-              O <strong className="text-slate-200 font-semibold">{formatPrice(displayOhlc.open)}</strong>
+            <span className="text-on-surface-variant">
+              O <strong className="text-on-surface font-semibold">{formatPrice(displayOhlc.open)}</strong>
             </span>
-            <span className="text-slate-400">
-              H <strong className="text-slate-200 font-semibold">{formatPrice(displayOhlc.high)}</strong>
+            <span className="text-on-surface-variant">
+              H <strong className="text-on-surface font-semibold">{formatPrice(displayOhlc.high)}</strong>
             </span>
-            <span className="text-slate-400">
-              L <strong className="text-slate-200 font-semibold">{formatPrice(displayOhlc.low)}</strong>
+            <span className="text-on-surface-variant">
+              L <strong className="text-on-surface font-semibold">{formatPrice(displayOhlc.low)}</strong>
             </span>
-            <span className="text-slate-400">
+            <span className="text-on-surface-variant">
               C{' '}
               <strong
                 className={`font-semibold ${
-                  displayOhlc.close >= displayOhlc.open ? 'text-emerald-400' : 'text-rose-400'
+                  displayOhlc.close >= displayOhlc.open ? 'text-tertiary' : 'text-error'
                 }`}
               >
                 {formatPrice(displayOhlc.close)}
               </strong>
             </span>
             <span
-              className={`font-bold px-1.5 py-0.5 rounded text-[11px] ${
+              className={`font-bold px-2 py-0.5 rounded-full text-[11px] border clay-pill ${
                 displayOhlc.change >= 0
-                  ? 'bg-emerald-500/15 text-emerald-400'
-                  : 'bg-rose-500/15 text-rose-400'
+                  ? 'bg-tertiary-container text-on-tertiary-container border-tertiary/25'
+                  : 'bg-error-container text-on-error-container border-error/25'
               }`}
             >
               {displayOhlc.change >= 0 ? '+' : ''}
@@ -1174,27 +1174,27 @@ const TradingViewChart = React.memo(function TradingViewChart({
             </span>
             {displayOhlc.volume > 0 && (
               <span
-                className="text-slate-400 pl-2 border-l border-slate-800"
+                className="text-on-surface-variant pl-2 border-l border-outline-variant"
                 title="Volume transaksi pada candle yang dipilih"
               >
-                Vol Bar: <strong className="text-slate-200">{formatVolShort(displayOhlc.volume)}</strong>
+                Vol Bar: <strong className="text-on-surface">{formatVolShort(displayOhlc.volume)}</strong>
               </span>
             )}
           </div>
         ) : (
-          <span className="text-xs text-slate-500">Arahkan kursor ke grafik untuk melihat OHLCV</span>
+          <span className="text-xs text-secondary">Arahkan kursor ke grafik untuk melihat OHLCV</span>
         )}
 
         {/* Mode Simple/Detail & Layer Toggles */}
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
-          <div className="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-800 mr-1">
+          <div className="flex items-center neu-inset p-0.5 rounded-xl mr-1">
             <button
               type="button"
               onClick={() => handleSelectMode('simple')}
-              className={`px-2 py-0.5 rounded-md font-semibold transition-all cursor-pointer ${
+              className={`px-2.5 py-0.5 rounded-lg font-semibold transition-all cursor-pointer ${
                 viewMode === 'simple'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'clay-btn-primary text-on-primary'
+                  : 'text-on-surface-variant hover:text-on-surface'
               }`}
               title="Mode Simple: Menampilkan Entry, SL, TP, EMA 20, Zona S/R, dan Stoch (14, 3, 3)"
             >
@@ -1203,10 +1203,10 @@ const TradingViewChart = React.memo(function TradingViewChart({
             <button
               type="button"
               onClick={() => handleSelectMode('detail')}
-              className={`px-2 py-0.5 rounded-md font-semibold transition-all cursor-pointer ${
+              className={`px-2.5 py-0.5 rounded-lg font-semibold transition-all cursor-pointer ${
                 viewMode === 'detail'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'clay-btn-primary text-on-primary'
+                  : 'text-on-surface-variant hover:text-on-surface'
               }`}
               title="Mode Detail: Menampilkan seluruh layer konfluensi (Trendline, Fibonacci, Target, Stoch)"
             >
@@ -1217,10 +1217,10 @@ const TradingViewChart = React.memo(function TradingViewChart({
           <button
             type="button"
             onClick={() => setShowEma20((prev) => !prev)}
-            className={`px-2 py-0.5 rounded font-medium transition-all cursor-pointer ${
+            className={`px-2.5 py-0.5 rounded-lg font-medium transition-all cursor-pointer ${
               showEma20
-                ? 'bg-slate-700/80 text-slate-100 border border-slate-500/60'
-                : 'bg-slate-800/60 text-slate-500 border border-transparent hover:text-slate-300'
+                ? 'neu-btn text-on-surface font-semibold'
+                : 'text-secondary hover:text-on-surface'
             }`}
             title="EMA 20 (Indikator Pendukung Tren Dinamis)"
           >
@@ -1230,10 +1230,10 @@ const TradingViewChart = React.memo(function TradingViewChart({
           <button
             type="button"
             onClick={() => setShowTrendlines((prev) => !prev)}
-            className={`px-2 py-0.5 rounded font-medium transition-all cursor-pointer ${
+            className={`px-2.5 py-0.5 rounded-lg font-medium transition-all cursor-pointer ${
               showTrendlines
-                ? 'bg-slate-700/80 text-slate-100 border border-slate-500/60'
-                : 'bg-slate-800/60 text-slate-500 border border-transparent hover:text-slate-300'
+                ? 'neu-btn text-on-surface font-semibold'
+                : 'text-secondary hover:text-on-surface'
             }`}
             title="Garis Trendline Support & Resistance (Regresi Polyfit SciPy)"
           >
@@ -1243,10 +1243,10 @@ const TradingViewChart = React.memo(function TradingViewChart({
           <button
             type="button"
             onClick={() => setShowFib((prev) => !prev)}
-            className={`px-2 py-0.5 rounded font-medium transition-all cursor-pointer ${
+            className={`px-2.5 py-0.5 rounded-lg font-medium transition-all cursor-pointer ${
               showFib
-                ? 'bg-slate-700/80 text-slate-100 border border-slate-500/60'
-                : 'bg-slate-800/60 text-slate-500 border border-transparent hover:text-slate-300'
+                ? 'neu-btn text-on-surface font-semibold'
+                : 'text-secondary hover:text-on-surface'
             }`}
             title="Level Retracement Fibonacci (0, 0.5, 0.618, 1)"
           >
@@ -1256,24 +1256,24 @@ const TradingViewChart = React.memo(function TradingViewChart({
           <button
             type="button"
             onClick={() => setShowTargets((prev) => !prev)}
-            className={`px-2 py-0.5 rounded font-medium transition-all cursor-pointer ${
+            className={`px-2.5 py-0.5 rounded-lg font-medium transition-all cursor-pointer ${
               showTargets
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                : 'bg-slate-800/60 text-slate-500 border border-transparent hover:text-slate-300'
+                ? 'bg-tertiary-container text-on-tertiary-container border border-tertiary/25 clay-pill'
+                : 'text-secondary hover:text-on-surface'
             }`}
             title="Target Bertahap TP1 / TP2"
           >
             TARGET
           </button>
 
-          <div className="inline-flex items-center rounded overflow-hidden border border-blue-500/40 bg-blue-500/15">
+          <div className="inline-flex items-center rounded-xl overflow-hidden border border-primary/25 bg-primary-fixed clay-pill">
             <button
               type="button"
               onClick={() => setShowStoch((prev) => !prev)}
-              className={`px-2 py-0.5 font-medium transition-all cursor-pointer ${
+              className={`px-2 py-0.5 font-semibold transition-all cursor-pointer ${
                 showStoch
-                  ? 'text-blue-300'
-                  : 'bg-slate-800/80 text-slate-500 hover:text-slate-300'
+                  ? 'text-primary'
+                  : 'text-secondary hover:text-on-surface'
               }`}
               title={`Toggle Stoch (${stochConfig.kLength}, ${stochConfig.kSmoothing}, ${stochConfig.dSmoothing})`}
             >
@@ -1282,7 +1282,7 @@ const TradingViewChart = React.memo(function TradingViewChart({
             <button
               type="button"
               onClick={openStochModal}
-              className="px-1.5 py-0.5 text-blue-300 hover:text-white hover:bg-blue-500/30 border-l border-blue-500/30 transition-colors cursor-pointer"
+              className="px-1.5 py-0.5 text-primary hover:bg-white/10 border-l border-primary/20 transition-colors cursor-pointer"
               title="Pengaturan Inputs Stoch (%K Length, %K Smoothing, %D Smoothing)"
             >
               <Settings className="w-3 h-3" />
@@ -1292,32 +1292,32 @@ const TradingViewChart = React.memo(function TradingViewChart({
       </div>
 
       {/* Sub-Bar Legenda Sistem Warna Konsisten (Satu Warna = Satu Makna) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-1.5 bg-slate-950/90 border-b border-slate-800/60 text-[11px] font-mono text-slate-400">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-1.5 bg-surface-container-low/90 border-b border-outline-variant/60 text-[11px] font-mono text-on-surface-variant">
         <div className="flex flex-wrap items-center gap-4">
           <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-0.5 bg-blue-500 inline-block rounded" />
-            <span className="text-blue-300 font-semibold">Biru:</span> Entry
+            <span className="w-2.5 h-0.5 bg-[#38bdf8] inline-block rounded" />
+            <span className="text-[#38bdf8] font-semibold">Biru:</span> Entry
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-0.5 bg-red-500 inline-block rounded" />
-            <span className="text-red-300 font-semibold">Merah:</span> Stop Loss (Risiko)
+            <span className="w-2.5 h-0.5 bg-error inline-block rounded" />
+            <span className="text-error font-semibold">Merah:</span> Stop Loss (Risiko)
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-0.5 bg-emerald-500 inline-block rounded" />
-            <span className="text-emerald-300 font-semibold">Hijau:</span> Take Profit (Target)
+            <span className="w-2.5 h-0.5 bg-tertiary inline-block rounded" />
+            <span className="text-tertiary font-semibold">Hijau:</span> Take Profit (Target)
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-0.5 bg-slate-400 inline-block rounded border-b border-dashed" />
-            <span className="text-slate-300 font-semibold">Abu-abu:</span> Referensi (EMA 20, Fib, Tren)
+            <span className="w-2.5 h-0.5 bg-secondary inline-block rounded border-b border-dashed" />
+            <span className="text-on-surface-variant font-semibold">Abu-abu:</span> Referensi (EMA 20, Fib, Tren)
           </span>
           {forecast?.available && (
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-0.5 bg-purple-500 inline-block rounded" />
-              <span className="text-purple-300 font-semibold">Ungu:</span> Proyeksi Masa Depan
+              <span className="w-2.5 h-0.5 bg-[#a78bfa] inline-block rounded" />
+              <span className="text-[#c4b5fd] font-semibold">Violet:</span> Proyeksi Masa Depan
             </span>
           )}
         </div>
-        <span className="text-[10px] text-slate-500 hidden md:inline">
+        <span className="text-[10px] text-secondary hidden md:inline">
           Arahkan kursor pada label di kanan chart untuk melihat alasan level
         </span>
       </div>
@@ -1328,26 +1328,26 @@ const TradingViewChart = React.memo(function TradingViewChart({
 
         {/* Forward Forecast / Purple Area Indicator */}
         {forecast?.available && (
-          <div className="absolute top-2.5 right-[225px] z-10 hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-purple-950/85 border border-purple-500/40 text-[11px] font-mono text-purple-200 backdrop-blur-sm shadow-md">
-            <span className="w-2 h-2 rounded-full bg-purple-400 animate-pulse" />
-            <span className="font-semibold text-purple-300">Area Masa Depan:</span>
+          <div className="absolute top-2.5 right-[225px] z-10 hidden sm:flex items-center gap-2 px-3 py-1 rounded-full bg-[#191528]/95 border border-[#a78bfa]/30 text-[11px] font-mono text-[#e9ddff] backdrop-blur-sm clay-pill">
+            <span className="w-2 h-2 rounded-full bg-[#a78bfa] animate-pulse" />
+            <span className="font-semibold text-[#c4b5fd]">Area Masa Depan:</span>
             <span className="font-bold">
               {forecast.primary?.bias === 'UP' ? '▲ NAIK' : forecast.primary?.bias === 'DOWN' ? '▼ TURUN' : '► SIDEWAYS'} ({forecast.primary?.probability}%)
             </span>
-            <span className="text-purple-300/80 border-l border-purple-500/30 pl-2">
+            <span className="text-[#c4b5fd] border-l border-[#a78bfa]/25 pl-2">
               Target: {formatPrice(forecast.primary?.target_low)} – {formatPrice(forecast.primary?.target_high)}
             </span>
           </div>
         )}
 
-        {/* Header Bar Indikator Stoch (14, 3, 3) ala TradingView pada Pane Stochastic */}
+        {/* Header Bar Indikator Stoch (14, 3, 3) */}
         {showStoch && (
           <div
             style={{ top: `${activeHeight - stochPaneHeight - 22}px` }}
-            className="absolute left-3 z-20 flex items-center gap-2.5 px-2.5 py-1 rounded-md bg-[#0e111a]/95 border border-slate-800/90 text-[11px] font-mono shadow-md"
+            className="absolute left-3 z-20 flex items-center gap-2.5 px-3 py-1 rounded-xl bg-surface-container-high/95 border border-white/[0.10] text-[11px] font-mono clay-pill"
           >
-            <span className="font-bold text-slate-200">Stoch</span>
-            <span className="text-slate-400">
+            <span className="font-bold text-on-surface">Stoch</span>
+            <span className="text-on-surface-variant">
               {stochConfig.kLength} {stochConfig.kSmoothing} {stochConfig.dSmoothing}
             </span>
             <span className="font-semibold" style={{ color: stochConfig.kColor }}>
@@ -1359,7 +1359,7 @@ const TradingViewChart = React.memo(function TradingViewChart({
             <button
               type="button"
               onClick={openStochModal}
-              className="p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer"
+              className="p-0.5 rounded hover:bg-white/10 text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
               title="Buka Pengaturan Stoch (Inputs: %K Length 14, %K Smoothing 3, %D Smoothing 3)"
             >
               <Settings className="w-3.5 h-3.5" />
@@ -1367,7 +1367,7 @@ const TradingViewChart = React.memo(function TradingViewChart({
           </div>
         )}
 
-        {/* 1B. Penanda Lingkaran Kuning (Area Pasang Posisi Aktif vs Sinyal Lalu yang Sudah Lewat) */}
+        {/* 1B. Penanda Lingkaran Amber Kalem (Area Pasang Posisi Aktif vs Sinyal Lalu yang Sudah Lewat) */}
         <div className="pointer-events-none absolute inset-0 z-15 overflow-hidden">
           {(overlayRects.pivotMarkers || []).map((m) => {
             if (m.type === 'active') {
@@ -1377,11 +1377,10 @@ const TradingViewChart = React.memo(function TradingViewChart({
                   style={{ left: `${m.x}px`, top: `${m.y}px` }}
                   className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
                 >
-                  {/* Lingkaran Kuning seperti contoh gambar user */}
-                  <div className="w-11 h-11 rounded-full border-[2.5px] border-yellow-400 bg-yellow-400/10 shadow-[0_0_14px_rgba(250,204,21,0.5)] flex items-center justify-center">
-                    <span className="w-2 h-2 rounded-full bg-yellow-300 animate-ping" />
+                  <div className="w-11 h-11 rounded-full border-[2.5px] border-[#e6b34b] bg-[#e6b34b]/15 shadow-[0_0_12px_rgba(230,179,75,0.4)] flex items-center justify-center">
+                    <span className="w-2 h-2 rounded-full bg-[#e6b34b] animate-ping" />
                   </div>
-                  <span className="mt-1 px-1.5 py-0.5 rounded bg-yellow-500/95 text-slate-950 font-mono font-bold text-[10px] whitespace-nowrap shadow">
+                  <span className="mt-1 px-2 py-0.5 rounded-full bg-[#241e11] text-[#fbbf24] border border-[#e6b34b]/30 font-mono font-bold text-[10px] whitespace-nowrap clay-pill">
                     {m.tag}
                   </span>
                 </div>
@@ -1393,8 +1392,8 @@ const TradingViewChart = React.memo(function TradingViewChart({
                 style={{ left: `${m.x}px`, top: `${m.y}px` }}
                 className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center opacity-75"
               >
-                <div className="w-8 h-8 rounded-full border-[1.5px] border-dashed border-slate-400/80 bg-slate-900/35" />
-                <span className="mt-0.5 px-1.5 py-0.2 rounded bg-slate-900/90 border border-slate-600/70 text-slate-300 font-mono text-[9px] whitespace-nowrap">
+                <div className="w-8 h-8 rounded-full border-[1.5px] border-dashed border-secondary bg-surface-container/40" />
+                <span className="mt-0.5 px-2 py-0.2 rounded-full bg-surface-container-high/95 border border-white/[0.10] text-on-surface-variant font-mono text-[9px] whitespace-nowrap">
                   {m.tag}
                 </span>
               </div>
@@ -1402,7 +1401,7 @@ const TradingViewChart = React.memo(function TradingViewChart({
           })}
         </div>
 
-        {/* 2. Label Sisi Kanan yang Ringkas, Seragam, Anti-Tabrakan + Tooltip Hover (z-20 di atas canvas!) */}
+        {/* 2. Label Sisi Kanan yang Ringkas, Seragam, Anti-Tabrakan + Tooltip Hover */}
         <div className="pointer-events-none absolute inset-y-0 right-[72px] z-20 w-44 overflow-visible">
           {overlayRects.badges.map((b) => (
             <div
@@ -1410,7 +1409,7 @@ const TradingViewChart = React.memo(function TradingViewChart({
               style={{ top: `${b.y - 10}px` }}
               onMouseEnter={() => setHoveredLevel(b)}
               onMouseLeave={() => setHoveredLevel((prev) => (prev?.id === b.id ? null : prev))}
-              className={`pointer-events-auto absolute right-1 px-2 py-0.5 rounded border text-[11px] font-mono font-semibold shadow-md cursor-help transition-transform hover:scale-105 whitespace-nowrap ${getBadgeStyle(
+              className={`pointer-events-auto absolute right-1 px-2.5 py-0.5 rounded-full border text-[11px] font-mono font-semibold cursor-help transition-transform hover:scale-105 whitespace-nowrap ${getBadgeStyle(
                 b.category
               )}`}
             >
@@ -1426,36 +1425,36 @@ const TradingViewChart = React.memo(function TradingViewChart({
               top: `${Math.min(Math.max(16, hoveredLevel.y - 24), mainPaneMaxY - 90)}px`,
               right: '215px',
             }}
-            className="pointer-events-none absolute z-30 w-72 p-3 rounded-xl bg-slate-950/95 border border-slate-700 shadow-2xl text-xs font-mono space-y-1 backdrop-blur-md"
+            className="pointer-events-none absolute z-30 w-72 p-3.5 rounded-2xl clay-card text-xs font-mono space-y-1"
           >
-            <div className="flex items-center justify-between border-b border-slate-800 pb-1">
-              <span className="font-bold text-white">{hoveredLevel.shortTag}</span>
-              <span className="font-bold text-sky-400">{formatPrice(hoveredLevel.price)}</span>
+            <div className="flex items-center justify-between border-b border-outline-variant/60 pb-1">
+              <span className="font-bold text-on-surface">{hoveredLevel.shortTag}</span>
+              <span className="font-bold text-primary">{formatPrice(hoveredLevel.price)}</span>
             </div>
-            <p className="text-[11px] text-slate-300 font-sans leading-relaxed">
+            <p className="text-[11px] text-on-surface-variant font-sans leading-relaxed">
               {hoveredLevel.reason}
             </p>
           </div>
         )}
 
-        {/* 4. Modal Pengaturan Stoch (Persis Sesuai Gambar TradingView: Inputs / Style / Visibility) */}
+        {/* 4. Modal Pengaturan Stoch */}
         {showStochModal && (
-          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/60 backdrop-blur-xs">
-            <div className="w-[360px] rounded-xl bg-[#131722] border border-[#2a2e39] shadow-2xl text-slate-200 font-sans overflow-hidden">
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/75 backdrop-blur-xs">
+            <div className="w-[360px] rounded-3xl clay-card text-on-surface font-sans overflow-hidden">
               {/* Header Modal: "Stoch" */}
               <div className="flex items-center justify-between px-5 pt-4 pb-2">
-                <h3 className="text-lg font-bold text-white tracking-tight">Stoch</h3>
+                <h3 className="text-lg font-headline font-bold text-on-surface tracking-tight">Stoch</h3>
                 <button
                   type="button"
                   onClick={() => setShowStochModal(false)}
-                  className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                  className="p-1.5 rounded-xl neu-btn text-on-surface-variant hover:text-on-surface cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               {/* Tabs: Inputs | Style | Visibility */}
-              <div className="flex items-center gap-6 px-5 border-b border-[#2a2e39] text-sm font-semibold">
+              <div className="flex items-center gap-6 px-5 border-b border-outline-variant/60 text-sm font-semibold">
                 {[
                   { id: 'inputs', label: 'Inputs' },
                   { id: 'style', label: 'Style' },
@@ -1467,8 +1466,8 @@ const TradingViewChart = React.memo(function TradingViewChart({
                     onClick={() => setStochModalTab(tab.id)}
                     className={`py-2.5 border-b-2 transition-colors cursor-pointer ${
                       stochModalTab === tab.id
-                        ? 'border-white text-white'
-                        : 'border-transparent text-slate-400 hover:text-slate-200'
+                        ? 'border-primary text-primary'
+                        : 'border-transparent text-on-surface-variant hover:text-on-surface'
                     }`}
                   >
                     {tab.label}
@@ -1481,7 +1480,7 @@ const TradingViewChart = React.memo(function TradingViewChart({
                 {stochModalTab === 'inputs' && (
                   <div className="space-y-4 text-sm">
                     <div className="flex items-center justify-between">
-                      <label className="text-slate-300 font-medium">%K Length</label>
+                      <label className="text-on-surface font-medium">%K Length</label>
                       <input
                         type="number"
                         min="1"
@@ -1490,12 +1489,12 @@ const TradingViewChart = React.memo(function TradingViewChart({
                         onChange={(e) =>
                           setDraftStoch((prev) => ({ ...prev, kLength: e.target.value }))
                         }
-                        className="w-28 px-3 py-1.5 rounded-md bg-[#1e222d] border border-[#363a45] text-white font-mono text-sm focus:outline-none focus:border-blue-500"
+                        className="w-28 px-3 py-1.5 rounded-xl neu-inset text-on-surface font-mono text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
                       />
                     </div>
 
                     <div className="flex items-center justify-between">
-                      <label className="text-slate-300 font-medium">%K Smoothing</label>
+                      <label className="text-on-surface font-medium">%K Smoothing</label>
                       <input
                         type="number"
                         min="1"
@@ -1504,12 +1503,12 @@ const TradingViewChart = React.memo(function TradingViewChart({
                         onChange={(e) =>
                           setDraftStoch((prev) => ({ ...prev, kSmoothing: e.target.value }))
                         }
-                        className="w-28 px-3 py-1.5 rounded-md bg-[#1e222d] border border-[#363a45] text-white font-mono text-sm focus:outline-none focus:border-blue-500"
+                        className="w-28 px-3 py-1.5 rounded-xl neu-inset text-on-surface font-mono text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
                       />
                     </div>
 
                     <div className="flex items-center justify-between">
-                      <label className="text-slate-300 font-medium">%D Smoothing</label>
+                      <label className="text-on-surface font-medium">%D Smoothing</label>
                       <input
                         type="number"
                         min="1"
@@ -1518,7 +1517,7 @@ const TradingViewChart = React.memo(function TradingViewChart({
                         onChange={(e) =>
                           setDraftStoch((prev) => ({ ...prev, dSmoothing: e.target.value }))
                         }
-                        className="w-28 px-3 py-1.5 rounded-md bg-[#1e222d] border border-[#363a45] text-white font-mono text-sm focus:outline-none focus:border-blue-500"
+                        className="w-28 px-3 py-1.5 rounded-xl neu-inset text-on-surface font-mono text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
                       />
                     </div>
                   </div>
@@ -1527,14 +1526,14 @@ const TradingViewChart = React.memo(function TradingViewChart({
                 {stochModalTab === 'style' && (
                   <div className="space-y-3.5 text-sm">
                     <div className="flex items-center justify-between">
-                      <label className="flex items-center gap-2 text-slate-300">
+                      <label className="flex items-center gap-2 text-on-surface">
                         <input
                           type="checkbox"
                           checked={draftStoch.showK}
                           onChange={(e) =>
                             setDraftStoch((prev) => ({ ...prev, showK: e.target.checked }))
                           }
-                          className="rounded accent-blue-500"
+                          className="rounded accent-primary"
                         />
                         <span>%K Line</span>
                       </label>
@@ -1544,19 +1543,19 @@ const TradingViewChart = React.memo(function TradingViewChart({
                         onChange={(e) =>
                           setDraftStoch((prev) => ({ ...prev, kColor: e.target.value }))
                         }
-                        className="w-8 h-7 rounded bg-transparent border border-[#363a45] cursor-pointer"
+                        className="w-8 h-7 rounded-lg bg-transparent border border-outline-variant cursor-pointer"
                       />
                     </div>
 
                     <div className="flex items-center justify-between">
-                      <label className="flex items-center gap-2 text-slate-300">
+                      <label className="flex items-center gap-2 text-on-surface">
                         <input
                           type="checkbox"
                           checked={draftStoch.showD}
                           onChange={(e) =>
                             setDraftStoch((prev) => ({ ...prev, showD: e.target.checked }))
                           }
-                          className="rounded accent-blue-500"
+                          className="rounded accent-primary"
                         />
                         <span>%D Line</span>
                       </label>
@@ -1566,56 +1565,56 @@ const TradingViewChart = React.memo(function TradingViewChart({
                         onChange={(e) =>
                           setDraftStoch((prev) => ({ ...prev, dColor: e.target.value }))
                         }
-                        className="w-8 h-7 rounded bg-transparent border border-[#363a45] cursor-pointer"
+                        className="w-8 h-7 rounded-lg bg-transparent border border-outline-variant cursor-pointer"
                       />
                     </div>
 
                     <div className="flex items-center justify-between">
-                      <label className="text-slate-300">Upper Band</label>
+                      <label className="text-on-surface">Upper Band</label>
                       <input
                         type="number"
                         value={draftStoch.upperBand}
                         onChange={(e) =>
                           setDraftStoch((prev) => ({ ...prev, upperBand: Number(e.target.value) || 80 }))
                         }
-                        className="w-24 px-2.5 py-1 rounded bg-[#1e222d] border border-[#363a45] text-white font-mono text-xs"
+                        className="w-24 px-2.5 py-1 rounded-xl neu-inset text-on-surface font-mono text-xs"
                       />
                     </div>
 
                     <div className="flex items-center justify-between">
-                      <label className="text-slate-300">Lower Band</label>
+                      <label className="text-on-surface">Lower Band</label>
                       <input
                         type="number"
                         value={draftStoch.lowerBand}
                         onChange={(e) =>
                           setDraftStoch((prev) => ({ ...prev, lowerBand: Number(e.target.value) || 20 }))
                         }
-                        className="w-24 px-2.5 py-1 rounded bg-[#1e222d] border border-[#363a45] text-white font-mono text-xs"
+                        className="w-24 px-2.5 py-1 rounded-xl neu-inset text-on-surface font-mono text-xs"
                       />
                     </div>
                   </div>
                 )}
 
                 {stochModalTab === 'visibility' && (
-                  <div className="space-y-2.5 text-xs text-slate-300">
+                  <div className="space-y-2.5 text-xs text-on-surface">
                     {['Seconds', 'Minutes', 'Hours', 'Days', 'Weeks', 'Months'].map((tf) => (
                       <label key={tf} className="flex items-center justify-between py-1">
                         <span className="flex items-center gap-2">
-                          <input type="checkbox" defaultChecked className="rounded accent-blue-500" />
+                          <input type="checkbox" defaultChecked className="rounded accent-primary" />
                           <span>{tf}</span>
                         </span>
-                        <span className="text-slate-500 font-mono">Aktif</span>
+                        <span className="text-secondary font-mono">Aktif</span>
                       </label>
                     ))}
                   </div>
                 )}
 
                 {/* Footer Actions */}
-                <div className="flex items-center justify-between pt-3 border-t border-[#2a2e39]">
+                <div className="flex items-center justify-between pt-3 border-t border-outline-variant/60">
                   <button
                     type="button"
                     onClick={resetStochDefaults}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs neu-btn text-on-surface-variant hover:text-on-surface cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>Defaults (14, 3, 3)</span>
@@ -1625,13 +1624,13 @@ const TradingViewChart = React.memo(function TradingViewChart({
                     <button
                       type="button"
                       onClick={() => setShowStochModal(false)}
-                      className="px-3 py-1.5 rounded-md text-xs font-medium text-slate-300 hover:bg-white/5 border border-[#363a45] cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl text-xs font-medium neu-btn text-on-surface cursor-pointer"
                     >
                       Batal
                     </button>
                     <button
                       type="submit"
-                      className="px-4 py-1.5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow cursor-pointer"
+                      className="px-4 py-1.5 rounded-xl text-xs font-semibold clay-btn-primary cursor-pointer"
                     >
                       OK
                     </button>

@@ -1,3 +1,4 @@
+import threading
 import time
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -31,9 +32,10 @@ from app.services.similarity_engine import compute_similarity
 
 router = APIRouter(prefix="/screener", tags=["MEXC Two-Stage Screener"])
 
+_screener_lock = threading.RLock()
 _SCREENER_CACHE = {}
 _CACHE_TTL = 18.0
-_CORR_CACHE = {"data": None, "ts": 0.0}
+_CORR_CACHE: dict[str, tuple[dict, float]] = {}
 
 
 def _select_stage1_funnel_candidates(max_candidates: int = 24) -> list[tuple[str, dict, dict]]:
@@ -91,15 +93,17 @@ def _select_stage1_funnel_candidates(max_candidates: int = 24) -> list[tuple[str
     return candidates
 
 
-def _process_asset(item_tuple, timeframe: str = "15m"):
+def _process_asset(item_tuple, timeframe: str = "15m", market_type: str = "future"):
     """
     STAGE 2 (Deep Quant Scan per Kandidat):
     Menghitung Layer 1 (RANSAC Pattern, SFP, Regime, BTC Gate), Layer 2 (OI Matrix, Funding Squeeze, CVD),
     Layer 3 (Similarity Edge), dan Execution Engine (0% Maker Fee, Net EV%, Half-Kelly).
+    Memisahkan perhitungan Spot vs Future secara akurat.
     """
     symbol, meta, ticker_data = item_tuple
+    m_type = "spot" if str(market_type or "future").lower().startswith("spot") else "futures"
     try:
-        df = fetch_ohlcv(symbol, period=timeframe, force_live=True, limit=160)
+        df = fetch_ohlcv(symbol, period=timeframe, force_live=True, limit=160, market_type=m_type)
     except Exception:
         df = None
 
@@ -138,13 +142,15 @@ def _process_asset(item_tuple, timeframe: str = "15m"):
     fib_data = calculate_fibonacci(df, latest_atr)
 
     # Layer 2 fast microstructure (OI Matrix, Funding Squeeze, CVD)
+    deriv_avail = bool(ticker_data.get("derivatives_available", False)) if (ticker_data and m_type == "futures") else False
     quote_proxy = {
         "price": latest_close,
-        "open_interest": float(ticker_data.get("holdVol") or 0.0) if ticker_data else 0.0,
-        "funding_rate": float(ticker_data.get("fundingRate") or 0.0) if ticker_data else 0.0,
+        "open_interest": float(ticker_data.get("holdVol") or 0.0) if (ticker_data and deriv_avail) else 0.0,
+        "funding_rate": float(ticker_data.get("fundingRate") or 0.0) if (ticker_data and deriv_avail) else 0.0,
+        "derivatives_available": deriv_avail,
         "change_pct": change_pct,
     }
-    oi_funding = compute_oi_and_funding_regime(symbol, quote_proxy, df)
+    oi_funding = compute_oi_and_funding_regime(symbol, quote_proxy, df, market_type=m_type)
     cvd_info = compute_cvd_metrics(df)
 
     comp_sig = determine_comprehensive_signal(
@@ -262,7 +268,8 @@ def _process_asset(item_tuple, timeframe: str = "15m"):
         "symbol": symbol,
         "name": meta.get("name", symbol.replace("_USDT", "")),
         "type": "crypto",
-        "exchange": "MEXC_USDT_M",
+        "market_type": "MEXC_SPOT" if m_type == "spot" else "MEXC_USDT_M",
+        "exchange": "MEXC_SPOT" if m_type == "spot" else "MEXC_USDT_M",
         "price": round(latest_close, dec),
         "fair_price": round(float(ticker_data.get("fairPrice") or latest_close), dec) if ticker_data else round(latest_close, dec),
         "change_pct": change_pct,
@@ -336,26 +343,26 @@ async def get_screener_opportunities(
     if tf == "1s":
         tf = "1m"
     m_type = "spot" if str(market_type or "future").lower().startswith("spot") else "future"
-    cache_key = f"mexc_v3:{m_type}:{min_score}:{tf}"
+    cache_key = f"mexc_v3:{m_type}:{tf}"
     now = time.time()
 
-    if cache_key in _SCREENER_CACHE:
-        cached_items, timestamp = _SCREENER_CACHE[cache_key]
-        if now - timestamp < _CACHE_TTL:
-            return _filter_by_strategy(cached_items, tf, strategy, m_type)
+    with _screener_lock:
+        if cache_key in _SCREENER_CACHE:
+            cached_items, timestamp = _SCREENER_CACHE[cache_key]
+            if now - timestamp < _CACHE_TTL:
+                filtered_score = [it for it in cached_items if it["score"] >= min_score]
+                return _filter_by_strategy(filtered_score, tf, strategy, m_type)
 
     candidates = _select_stage1_funnel_candidates(max_candidates=24)
 
     results = []
     max_workers = min(10, len(candidates)) if candidates else 1
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        futures = {executor.submit(_process_asset, it, tf): it for it in candidates}
+        futures = {executor.submit(_process_asset, it, tf, m_type): it for it in candidates}
         for future in as_completed(futures):
             try:
                 res = future.result()
-                if res and res["score"] >= min_score:
-                    res["market_type"] = "MEXC_SPOT" if m_type == "spot" else "MEXC_USDT_M"
-                    res["exchange"] = "MEXC_SPOT" if m_type == "spot" else "MEXC_USDT_M"
+                if res:
                     if m_type == "spot":
                         res["safe_max_leverage"] = "1x (Spot)"
                     results.append(res)
@@ -363,8 +370,10 @@ async def get_screener_opportunities(
                 pass
 
     results.sort(key=lambda x: x["score"], reverse=True)
-    _SCREENER_CACHE[cache_key] = (results, now)
-    return _filter_by_strategy(results, tf, strategy, m_type)
+    with _screener_lock:
+        _SCREENER_CACHE[cache_key] = (results, now)
+    filtered_score = [it for it in results if it["score"] >= min_score]
+    return _filter_by_strategy(filtered_score, tf, strategy, m_type)
 
 
 def _filter_by_strategy(items: list[dict], timeframe: str, strategy: str, market_type: str = "future") -> dict:
@@ -398,8 +407,12 @@ async def get_crypto_correlation_matrix(
     antar aset kripto utama MEXC untuk mendeteksi koin Decoupled Leader vs Beta Follower.
     """
     now = time.time()
-    if _CORR_CACHE["data"] is not None and (now - _CORR_CACHE["ts"]) < 45.0:
-        return _CORR_CACHE["data"]
+    tf_key = (timeframe or "1h").lower().strip()
+    with _screener_lock:
+        if tf_key in _CORR_CACHE:
+            cached_corr, ts = _CORR_CACHE[tf_key]
+            if (now - ts) < 45.0:
+                return cached_corr
 
     symbols = [
         "BTC_USDT", "ETH_USDT", "SOL_USDT", "BNB_USDT",
@@ -473,8 +486,8 @@ async def get_crypto_correlation_matrix(
         "relative_strength": relative_strength,
         "timestamp": now,
     }
-    _CORR_CACHE["data"] = payload
-    _CORR_CACHE["ts"] = now
+    with _screener_lock:
+        _CORR_CACHE[tf_key] = (payload, now)
     return payload
 
 

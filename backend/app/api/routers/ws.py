@@ -2,9 +2,10 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 import asyncio
 import json
 import random
+import threading
 import time
 from app.core.config import settings
-from app.services.market_data import DEFAULT_ASSETS, fetch_live_quote, resolve_symbol
+from app.services.market_data import DEFAULT_ASSETS, fetch_live_quote, price_decimals, resolve_symbol
 
 router = APIRouter(prefix="/ws", tags=["WebSocket"])
 
@@ -31,42 +32,32 @@ class ConnectionManager:
 
 manager = ConnectionManager()
 
-# Simpan harga live terakhir di level memori server
+# Simpan harga live terakhir di level memori server (thread-safe)
+_ws_price_lock = threading.RLock()
 _last_known_prices = {}
 
 
-def _price_decimals(price: float) -> int:
-    if price <= 0:
-        return 4
-    if price < 0.001:
-        return 8
-    if price < 1.0:
-        return 6
-    if price < 10.0:
-        return 4
-    return 2
-
-
-def get_current_real_tick(symbol: str, force_fresh: bool = False) -> dict:
+def get_current_real_tick(symbol: str, force_fresh: bool = False, market_type: str = "futures") -> dict:
     """
-    Mengambil data tick pasar riil MEXC USDT-M (lastPrice, fairPrice, indexPrice,
-    fundingRate, holdVol/openInterest) tanpa micro-tick buatan (+/-0.03%).
+    Mengambil data tick pasar riil MEXC USDT-M / Spot tanpa micro-tick buatan.
     Jika force_fresh=True, bypass cache bulk dan ambil harga terbaru langsung dari bursa.
     """
     norm_symbol = resolve_symbol(symbol, "futures")
-    quote = fetch_live_quote(norm_symbol, force_fresh=force_fresh)
+    m_type = "spot" if str(market_type or "futures").lower().startswith("spot") else "futures"
+    quote = fetch_live_quote(norm_symbol, force_fresh=force_fresh, market_type=m_type)
     base_price = float(quote.get("price") or 0.0)
-    prev_known = _last_known_prices.get(norm_symbol, base_price)
-
-    decimals = _price_decimals(base_price)
-    new_price = round(base_price, decimals)
-    _last_known_prices[norm_symbol] = new_price
+    with _ws_price_lock:
+        prev_known = _last_known_prices.get(norm_symbol, base_price)
+        decimals = price_decimals(base_price)
+        new_price = round(base_price, decimals)
+        _last_known_prices[norm_symbol] = new_price
 
     direction = "up" if new_price > prev_known else ("down" if new_price < prev_known else "neutral")
 
     return {
         "type": "TICK",
         "symbol": norm_symbol,
+        "market_type": m_type,
         "name": quote.get("name", norm_symbol),
         "asset_type": "crypto",
         "price": new_price,
@@ -75,6 +66,7 @@ def get_current_real_tick(symbol: str, force_fresh: bool = False) -> dict:
         "indexPrice": round(float(quote.get("index_price") or new_price), decimals),
         "fundingRate": float(quote.get("funding_rate") or 0.0),
         "openInterest": float(quote.get("open_interest") or 0.0),
+        "derivatives_available": bool(quote.get("derivatives_available", False)),
         "spread_pct": float(quote.get("spread_pct") or 0.0),
         "change": quote.get("change", 0.0),
         "change_pct": quote.get("change_pct", 0.0),
@@ -95,21 +87,20 @@ def get_current_real_tick(symbol: str, force_fresh: bool = False) -> dict:
 async def websocket_ticks(websocket: WebSocket):
     """
     WebSocket endpoint untuk real-time price tick streaming
-    khusus Kripto MEXC USDT-M Perpetual & Spot.
-    Mendukung pesan klien {"type": "SUBSCRIBE", "symbol": "..."} agar simbol yang sedang
-    dibuka di chart selalu mendapatkan stream real-time (force_fresh=True) setiap < 1 detik!
+    khusus Kripto MEXC USDT-M Perpetual & Spot (non-blocking asyncio).
     """
     await manager.connect(websocket)
     subscribed_symbol = websocket.query_params.get("symbol") or "BTC_USDT"
     subscribed_symbol = resolve_symbol(subscribed_symbol, "futures")
+    subscribed_market_type = websocket.query_params.get("market_type") or "futures"
 
     try:
-        symbols = list(DEFAULT_ASSETS.keys())
-        initial_snapshot = {}
-        for s in symbols[:10]:  # Kirim 10 aset utama pertama sebagai snapshot kilat
+        symbols = list(DEFAULT_ASSETS.keys())[:10]
+
+        async def _fetch_snap(sym: str):
             try:
-                q = fetch_live_quote(s)
-                initial_snapshot[s] = {
+                q = await asyncio.to_thread(fetch_live_quote, sym, False, subscribed_market_type)
+                return sym, {
                     "price": q["price"],
                     "lastPrice": q.get("last_price", q["price"]),
                     "fairPrice": q.get("fair_price", q["price"]),
@@ -129,12 +120,15 @@ async def websocket_ticks(websocket: WebSocket):
                     "timestamp": time.time(),
                 }
             except Exception:
-                pass
+                return sym, None
+
+        snap_pairs = await asyncio.gather(*[_fetch_snap(s) for s in symbols])
+        initial_snapshot = {sym: payload for sym, payload in snap_pairs if payload is not None}
 
         await websocket.send_json({
             "type": "CONNECTION_ESTABLISHED",
             "message": f"Connected to ATRED v3.0 MEXC Real-Time Stream ({settings.MEXC_WS_URL})",
-            "exchange": "MEXC_USDT_M",
+            "exchange": "MEXC_SPOT" if str(subscribed_market_type).lower().startswith("spot") else "MEXC_USDT_M",
             "subscribed_symbol": subscribed_symbol,
             "snapshot": initial_snapshot,
         })
@@ -153,8 +147,11 @@ async def websocket_ticks(websocket: WebSocket):
                 raw_msg = await asyncio.wait_for(websocket.receive_text(), timeout=0.05)
                 if raw_msg:
                     msg_obj = json.loads(raw_msg)
-                    if isinstance(msg_obj, dict) and msg_obj.get("symbol"):
-                        subscribed_symbol = resolve_symbol(str(msg_obj["symbol"]), "futures")
+                    if isinstance(msg_obj, dict):
+                        if msg_obj.get("symbol"):
+                            subscribed_symbol = resolve_symbol(str(msg_obj["symbol"]), "futures")
+                        if msg_obj.get("market_type"):
+                            subscribed_market_type = str(msg_obj["market_type"])
             except asyncio.TimeoutError:
                 pass
             except WebSocketDisconnect:
@@ -163,9 +160,12 @@ async def websocket_ticks(websocket: WebSocket):
                 pass
 
             # 1. Selalu kirim tick REAL-TIME (force_fresh=True) untuk simbol yang sedang dibuka user!
+            active_tick = None
             if subscribed_symbol:
                 try:
-                    active_tick = await asyncio.to_thread(get_current_real_tick, subscribed_symbol, True)
+                    active_tick = await asyncio.to_thread(
+                        get_current_real_tick, subscribed_symbol, True, subscribed_market_type
+                    )
                     await websocket.send_json(active_tick)
                 except WebSocketDisconnect:
                     raise
@@ -179,11 +179,13 @@ async def websocket_ticks(websocket: WebSocket):
                 symbol = all_syms[index % len(all_syms)]
             index += 1
 
-            if symbol != subscribed_symbol:
-                tick_payload = await asyncio.to_thread(get_current_real_tick, symbol, False)
+            if symbol != subscribed_symbol or active_tick is None:
+                tick_payload = await asyncio.to_thread(
+                    get_current_real_tick, symbol, False, subscribed_market_type
+                )
                 await websocket.send_json(tick_payload)
             else:
-                tick_payload = active_tick if subscribed_symbol else await asyncio.to_thread(get_current_real_tick, symbol, False)
+                tick_payload = active_tick
 
             # Kirim alert HANYA jika terjadi pergerakan harian nyata yang signifikan (>= 4%)
             now_ts = time.time()

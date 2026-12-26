@@ -117,6 +117,70 @@ export const api = {
     );
     return res.data;
   },
+
+  // MEXC Spot Drawdown Scanner (50-90% dari Peak Siklus)
+  getSpotDrawdownScan: async ({
+    minVolumeUsdt = 100000,
+    minDrawdownPct = 50,
+    maxDrawdownPct = 90,
+    timeframe = '1d',
+    maxCoins = 80,
+    forceRefresh = false,
+  } = {}) => {
+    const res = await apiClient.get('/spot-scanner', {
+      params: {
+        min_volume_usdt: minVolumeUsdt,
+        min_drawdown_pct: minDrawdownPct,
+        max_drawdown_pct: maxDrawdownPct,
+        timeframe,
+        max_coins: maxCoins,
+        force_refresh: forceRefresh,
+      },
+      timeout: 120000,
+    });
+    return res.data;
+  },
+
+  getSpotDrawdownCsvUrl: (filename = '') => {
+    const q = filename ? `?filename=${encodeURIComponent(filename)}` : '';
+    return `${API_BASE_URL}/spot-scanner/download-csv${q}`;
+  },
+
+  // TradingView Chart Image Search (100% Ephemeral RAM-Only, Never Saved)
+  searchByChartImage: async ({
+    file,
+    timeframe = 'auto',
+    marketType = 'future',
+    topK = 12,
+    userNote = '',
+    cropBox = null,
+    aiConfig = null,
+  }) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('timeframe', timeframe);
+    formData.append('market_type', marketType);
+    formData.append('top_k', String(topK));
+    if (userNote) formData.append('user_note', userNote);
+    if (cropBox && cropBox.w > 0.05 && cropBox.h > 0.05) {
+      formData.append('crop_x', String(cropBox.x));
+      formData.append('crop_y', String(cropBox.y));
+      formData.append('crop_w', String(cropBox.w));
+      formData.append('crop_h', String(cropBox.h));
+    }
+    if (aiConfig?.apiKey && (aiConfig.provider === 'gemini' || aiConfig.provider === 'openai')) {
+      formData.append('ai_provider', aiConfig.provider);
+      formData.append('ai_api_key', aiConfig.apiKey);
+      if (aiConfig.model) formData.append('ai_model', aiConfig.model);
+      if (aiConfig.baseUrl) formData.append('ai_base_url', aiConfig.baseUrl);
+    }
+
+    const res = await apiClient.post('/chart-image-search', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 70000,
+    });
+    return res.data;
+  },
 };
 
 export function connectMarketWebSocket(onMessage, onError) {

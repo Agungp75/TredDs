@@ -4,6 +4,7 @@ Mengolah data mikrostruktur orderbook L2 (20-level depth), Open Interest (holdVo
 Funding Rate, Fair Price vs Last Price Basis Guard, Cumulative Volume Delta (CVD),
 dan Liquidity Slippage Guard.
 """
+import threading
 import time
 import numpy as np
 import pandas as pd
@@ -17,30 +18,34 @@ from app.services.market_data import (
 )
 import app.services.market_data as md_module
 
+_orderflow_lock = threading.RLock()
 _depth_cache: dict[str, tuple[dict, float]] = {}
 _oi_history_cache: dict[str, list[tuple[float, float, float]]] = {}
 
 
-def fetch_orderbook_depth(symbol: str, limit: int = 20) -> dict:
+def fetch_orderbook_depth(symbol: str, limit: int = 20, market_type: str = "futures") -> dict:
     """
     Mengambil 20-level Orderbook L2 (Bids & Asks) dari MEXC Contract API v1
-    (/depth/{symbol}?limit=20) atau fallback cepat ke Live Crypto Mirror (/depth?symbol={spot}&limit=20).
+    (/depth/{symbol}?limit=20) atau fallback ke Spot Mirror (/depth?symbol={spot}&limit=20).
     """
     f_sym = resolve_symbol(symbol, "futures")
     spot_sym = resolve_symbol(symbol, "spot")
+    m_type = "spot" if str(market_type or "futures").lower().startswith("spot") else "futures"
+    cache_key = f"{f_sym}_{m_type}_{limit}"
     now_ts = time.time()
 
-    if f_sym in _depth_cache:
-        cached, ts = _depth_cache[f_sym]
-        if now_ts - ts < 3.0:
-            return cached
+    with _orderflow_lock:
+        if cache_key in _depth_cache:
+            cached, ts = _depth_cache[cache_key]
+            if now_ts - ts < 3.0:
+                return cached
 
     bids: list[tuple[float, float]] = []
     asks: list[tuple[float, float]] = []
     source = "LIVE_OK"
 
-    # 1. Coba MEXC Contract API v1 (/depth/{symbol}?limit=20)
-    if now_ts >= md_module._mexc_direct_unreachable_until:
+    # 1. Coba MEXC Contract API v1 (/depth/{symbol}?limit=20) hanya jika mode futures
+    if m_type == "futures" and now_ts >= md_module._mexc_direct_unreachable_until:
         try:
             url = f"{settings.MEXC_CONTRACT_BASE_URL}/depth/{f_sym}?limit={limit}"
             resp = _client.get(url, timeout=1.5)
@@ -54,9 +59,10 @@ def fetch_orderbook_depth(symbol: str, limit: int = 20) -> dict:
                     asks = [(float(a[0]), float(a[1])) for a in raw_asks[:limit] if float(a[0]) > 0]
                     source = "MEXC_FUTURES_L2"
         except Exception:
-            md_module._mexc_direct_unreachable_until = now_ts + 120.0
+            with md_module._cache_lock:
+                md_module._mexc_direct_unreachable_until = now_ts + 120.0
 
-    # 2. Live Crypto Mirror API v3 (/depth?symbol=BTCUSDT&limit=20)
+    # 2. Live Crypto Spot Mirror API v3 (/depth?symbol=BTCUSDT&limit=20)
     if not bids or not asks:
         try:
             url = f"{settings.LIVE_CRYPTO_MIRROR_URL}/depth?symbol={spot_sym}&limit={limit}"
@@ -68,7 +74,7 @@ def fetch_orderbook_depth(symbol: str, limit: int = 20) -> dict:
                 if raw_bids and raw_asks:
                     bids = [(float(b[0]), float(b[1])) for b in raw_bids[:limit] if float(b[0]) > 0]
                     asks = [(float(a[0]), float(a[1])) for a in raw_asks[:limit] if float(a[0]) > 0]
-                    source = "LIVE_L2_MIRROR"
+                    source = "MEXC_SPOT_L2" if m_type == "spot" else "SPOT_L2_FALLBACK"
         except Exception:
             pass
 
@@ -81,7 +87,10 @@ def fetch_orderbook_depth(symbol: str, limit: int = 20) -> dict:
         "source": source if (bids and asks) else "UNAVAILABLE",
     }
     if bids and asks:
-        _depth_cache[f_sym] = (result, now_ts)
+        with _orderflow_lock:
+            if len(_depth_cache) >= 256 and cache_key not in _depth_cache:
+                _depth_cache.pop(next(iter(_depth_cache)), None)
+            _depth_cache[cache_key] = (result, now_ts)
     return result
 
 
@@ -98,16 +107,16 @@ def compute_orderbook_metrics(depth_data: dict, fallback_price: float = 0.0) -> 
     asks = depth_data.get("asks", [])
 
     if not bids or not asks:
-        default_depth_5l = max(5000.0, fallback_price * 25.0)
         return {
+            "orderbook_available": False,
             "obi_20_level": 0.0,
-            "obi_status": "BALANCED_BOOK",
+            "obi_status": "ORDERBOOK_UNAVAILABLE",
             "weighted_bid_vol_usdt": 0.0,
             "weighted_ask_vol_usdt": 0.0,
-            "top5_bid_depth_usdt": round(default_depth_5l, 2),
-            "top5_ask_depth_usdt": round(default_depth_5l, 2),
-            "top5_depth_usdt": round(default_depth_5l, 2),
-            "max_zero_slippage_position_usdt": round(default_depth_5l * 0.20, 2),
+            "top5_bid_depth_usdt": 0.0,
+            "top5_ask_depth_usdt": 0.0,
+            "top5_depth_usdt": 0.0,
+            "max_zero_slippage_position_usdt": 0.0,
             "strongest_bid_wall": None,
             "strongest_ask_wall": None,
             "levels_analyzed": 0,
@@ -229,62 +238,74 @@ def compute_cvd_metrics(df: pd.DataFrame) -> dict:
     }
 
 
-def compute_oi_and_funding_regime(symbol: str, quote: dict, df: pd.DataFrame = None) -> dict:
+def compute_oi_and_funding_regime(
+    symbol: str,
+    quote: dict,
+    df: pd.DataFrame = None,
+    market_type: str = "futures",
+) -> dict:
     """
-    Menghitung:
-    1. Matriks Open Interest (holdVol) & Price Action:
-       - Harga Naik + OI Naik   -> NEW_LONG_BUILDUP (Strong Bullish Trend)
-       - Harga Naik + OI Turun  -> SHORT_COVERING_RALLY (Weak Bullish / Fakeout Risk)
-       - Harga Turun + OI Naik  -> NEW_SHORT_BUILDUP (Strong Bearish Trend)
-       - Harga Turun + OI Turun -> LONG_CAPITULATION (Long Squeeze / Bottom Reversal)
-    2. Funding Rate & Squeeze Detection:
-       - Funding > +0.05% (0.0005) -> OVERCROWDED_LONG_RISK
-       - Funding < -0.02% (-0.0002) & Harga naik -> SHORT_SQUEEZE_FUEL
-       - Lainnya -> NEUTRAL_FUNDING
+    Menghitung Matriks Open Interest & Funding Rate hanya bila data derivatif riil tersedia.
+    Pada mode Spot atau saat fallback ke Spot Mirror, tidak mengarang perubahan OI dari volume.
     """
     f_sym = resolve_symbol(symbol, "futures")
+    m_type = "spot" if str(market_type or "futures").lower().startswith("spot") else "futures"
     now_ts = time.time()
 
     price = float(quote.get("price") or 0.0)
     current_oi = float(quote.get("open_interest") or 0.0)
     funding_rate = float(quote.get("funding_rate") or 0.0)
     funding_rate_pct = round(funding_rate * 100.0, 4)
+    deriv_avail = bool(quote.get("derivatives_available", current_oi > 0.0)) and m_type == "futures"
 
-    # Catat riwayat OI di memori & estimasi perubahan OI dari momentum volume 4 jam jika snapshot baru pertama kali
-    hist = _oi_history_cache.setdefault(f_sym, [])
-    hist.append((now_ts, price, current_oi))
-    if len(hist) > 60:
-        hist.pop(0)
+    if not deriv_avail:
+        return {
+            "derivatives_available": False,
+            "open_interest": 0.0,
+            "oi_change_4h_pct": 0.0,
+            "price_change_ref_pct": round(float(quote.get("change_pct") or 0.0), 2),
+            "oi_regime": "SPOT_MODE" if m_type == "spot" else "OI_UNAVAILABLE",
+            "oi_description": (
+                "Mode Spot (tidak menggunakan kontrak derivatif/OI)"
+                if m_type == "spot"
+                else "Data Open Interest & Funding MEXC Futures tidak tersedia pada fallback Spot"
+            ),
+            "funding_rate": 0.0,
+            "funding_rate_pct": 0.0,
+            "funding_regime": "UNAVAILABLE",
+            "squeeze_status": "UNAVAILABLE",
+        }
+
+    with _orderflow_lock:
+        hist = _oi_history_cache.setdefault(f_sym, [])
+        hist.append((now_ts, price, current_oi))
+        if len(hist) > 60:
+            hist.pop(0)
+        oldest_ts, oldest_price, oldest_oi = hist[0]
 
     price_delta_pct = float(quote.get("change_pct") or 0.0)
     oi_delta_pct = 0.0
 
-    if len(hist) >= 2 and hist[0][2] > 0 and abs(current_oi - hist[0][2]) / hist[0][2] > 0.0005:
-        oi_delta_pct = ((current_oi - hist[0][2]) / hist[0][2]) * 100.0
-        price_delta_pct = ((price - hist[0][1]) / hist[0][1]) * 100.0 if hist[0][1] > 0 else price_delta_pct
-    elif df is not None and len(df) >= 16:
-        # Gunakan rasio ekspansi volume 8 bar terakhir vs 8 bar sebelumnya sebagai proksi perubahan partisipasi OI
-        v_recent = float(df["Volume"].iloc[-8:].mean())
-        v_prev = float(df["Volume"].iloc[-16:-8].mean())
-        c_recent = float(df["Close"].iloc[-1])
-        c_prev = float(df["Close"].iloc[-8])
-        price_delta_pct = ((c_recent - c_prev) / c_prev) * 100.0 if c_prev > 0 else price_delta_pct
-        oi_delta_pct = ((v_recent - v_prev) / v_prev) * 12.0 if v_prev > 0 else 0.0
-        oi_delta_pct = float(np.clip(oi_delta_pct, -25.0, 35.0))
+    if oldest_oi > 0 and abs(current_oi - oldest_oi) / oldest_oi > 0.0005:
+        oi_delta_pct = ((current_oi - oldest_oi) / oldest_oi) * 100.0
+        price_delta_pct = ((price - oldest_price) / oldest_price) * 100.0 if oldest_price > 0 else price_delta_pct
 
     # Matriks 4 Kuadran OI vs Harga
-    if price_delta_pct >= 0 and oi_delta_pct >= 0:
+    if oi_delta_pct == 0.0:
+        oi_regime = "OI_NEUTRAL_BASELINE"
+        oi_signal_desc = "Menunggu akumulasi snapshot Open Interest riil berikutnya"
+    elif price_delta_pct >= 0 and oi_delta_pct >= 0:
         oi_regime = "NEW_LONG_BUILDUP"
-        oi_Signal_desc = "Strong Bullish Trend (Arus Modal Baru Masuk ke Posisi Long)"
+        oi_signal_desc = "Strong Bullish Trend (Arus Modal Baru Masuk ke Posisi Long)"
     elif price_delta_pct >= 0 and oi_delta_pct < 0:
         oi_regime = "SHORT_COVERING_RALLY"
-        oi_Signal_desc = "Short Covering Rally (Kenaikan karena Likuidasi/Tutup Short, Rawan Fakeout)"
+        oi_signal_desc = "Short Covering Rally (Kenaikan karena Likuidasi/Tutup Short, Rawan Fakeout)"
     elif price_delta_pct < 0 and oi_delta_pct >= 0:
         oi_regime = "NEW_SHORT_BUILDUP"
-        oi_Signal_desc = "Strong Bearish Trend (Agresi Pembukaan Posisi Short Baru)"
+        oi_signal_desc = "Strong Bearish Trend (Agresi Pembukaan Posisi Short Baru)"
     else:
         oi_regime = "LONG_CAPITULATION"
-        oi_Signal_desc = "Long Capitulation / Flush (Likuidasi Long Beruntun, Potensi Reversal)"
+        oi_signal_desc = "Long Capitulation / Flush (Likuidasi Long Beruntun, Potensi Reversal)"
 
     # Analisis Funding Rate & Potensi Squeeze
     if funding_rate > 0.0005:  # > +0.05% per 8h
@@ -302,11 +323,12 @@ def compute_oi_and_funding_regime(symbol: str, quote: dict, df: pd.DataFrame = N
         squeeze_risk = "LOW_SQUEEZE_RISK"
 
     return {
+        "derivatives_available": True,
         "open_interest": round(current_oi, 2),
         "oi_change_4h_pct": round(oi_delta_pct, 2),
         "price_change_ref_pct": round(price_delta_pct, 2),
         "oi_regime": oi_regime,
-        "oi_description": oi_Signal_desc,
+        "oi_description": oi_signal_desc,
         "funding_rate": funding_rate,
         "funding_rate_pct": funding_rate_pct,
         "funding_regime": funding_regime,
@@ -314,25 +336,25 @@ def compute_oi_and_funding_regime(symbol: str, quote: dict, df: pd.DataFrame = N
     }
 
 
-def analyze_mexc_derivatives(symbol: str, df: pd.DataFrame = None, timeframe: str = "15m") -> dict:
+def analyze_mexc_derivatives(
+    symbol: str,
+    df: pd.DataFrame = None,
+    timeframe: str = "15m",
+    market_type: str = "futures",
+) -> dict:
     """
-    Fungsi utama Layer 2: Menggabungkan seluruh intelijen Derivatif & Orderflow MEXC:
-      - Fair Price vs Last Price Basis Deviation Guard
-      - Funding Rate & Squeeze Detector
-      - Open Interest (holdVol) & Price Action Matrix
-      - 20-Level Orderbook Imbalance (OBI)
-      - Cumulative Volume Delta (CVD) & Absorption Divergence
-      - Liquidity Slippage Guard (20% dari Top-5 Level Depth USDT)
+    Fungsi utama Layer 2: Menggabungkan seluruh intelijen Derivatif & Orderflow MEXC.
     """
     f_sym = resolve_symbol(symbol, "futures")
-    quote = fetch_live_quote(f_sym)
+    m_type = "spot" if str(market_type or "futures").lower().startswith("spot") else "futures"
+    quote = fetch_live_quote(f_sym, market_type=m_type)
     if df is None or len(df) < 15:
-        df = fetch_ohlcv(f_sym, interval=timeframe, limit=120)
+        df = fetch_ohlcv(f_sym, interval=timeframe, limit=120, market_type=m_type)
 
-    depth = fetch_orderbook_depth(f_sym, limit=20)
+    depth = fetch_orderbook_depth(f_sym, limit=20, market_type=m_type)
     ob_metrics = compute_orderbook_metrics(depth, fallback_price=float(quote.get("price") or 1.0))
     cvd_metrics = compute_cvd_metrics(df)
-    oi_funding = compute_oi_and_funding_regime(f_sym, quote, df)
+    oi_funding = compute_oi_and_funding_regime(f_sym, quote, df, market_type=m_type)
 
     last_price = float(quote.get("price") or 0.0)
     fair_price = float(quote.get("fair_price") or last_price)

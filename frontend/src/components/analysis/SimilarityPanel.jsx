@@ -26,20 +26,20 @@ const METHOD_LABELS = {
 function VerdictBadge({ verdict, size = 'sm' }) {
   if (verdict === 'BULLISH') {
     return (
-      <span className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-bold uppercase tracking-wider ${size === 'lg' ? 'text-sm px-3 py-1' : 'text-[10px]'}`}>
+      <span className={`inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-tertiary-container text-on-tertiary-container border border-tertiary/25 clay-pill font-bold uppercase tracking-wider ${size === 'lg' ? 'text-sm px-3.5 py-1' : 'text-[10px]'}`}>
         <TrendingUp className="w-3.5 h-3.5" /> {verdict}
       </span>
     );
   }
   if (verdict === 'BEARISH') {
     return (
-      <span className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded-lg bg-rose-500/15 text-rose-400 border border-rose-500/30 font-bold uppercase tracking-wider ${size === 'lg' ? 'text-sm px-3 py-1' : 'text-[10px]'}`}>
+      <span className={`inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-error-container text-on-error-container border border-error/25 clay-pill font-bold uppercase tracking-wider ${size === 'lg' ? 'text-sm px-3.5 py-1' : 'text-[10px]'}`}>
         <TrendingDown className="w-3.5 h-3.5" /> {verdict}
       </span>
     );
   }
   return (
-    <span className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded-lg bg-slate-700/40 text-slate-300 border border-slate-600/40 font-bold uppercase tracking-wider ${size === 'lg' ? 'text-sm px-3 py-1' : 'text-[10px]'}`}>
+    <span className={`inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full neu-inset text-on-surface-variant font-bold uppercase tracking-wider ${size === 'lg' ? 'text-sm px-3.5 py-1' : 'text-[10px]'}`}>
       <Minus className="w-3.5 h-3.5" /> {verdict}
     </span>
   );
@@ -74,31 +74,31 @@ function ForwardFanChart({ distribution }) {
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label="Projection fan chart">
         {/* Zero baseline */}
         {minV - pad <= 0 && 0 <= maxV + pad && (
-          <line x1={mL} x2={W - mR} y1={yScale(0)} y2={yScale(0)} stroke="#334155" strokeDasharray="3 3" />
+          <line x1={mL} x2={W - mR} y1={yScale(0)} y2={yScale(0)} stroke="#2c3531" strokeDasharray="3 3" />
         )}
 
         {/* P25-P75 zone */}
-        <polygon points={zone} fill="rgba(59,130,246,0.12)" />
-        <polyline points={linePts('p75')} fill="none" stroke="#60a5fa" strokeWidth="1.5" opacity="0.8" />
-        <polyline points={linePts('p25')} fill="none" stroke="#60a5fa" strokeWidth="1.5" opacity="0.8" />
+        <polygon points={zone} fill="rgba(186, 250, 30, 0.12)" />
+        <polyline points={linePts('p75')} fill="none" stroke="#7aa60d" strokeWidth="1.6" opacity="0.85" />
+        <polyline points={linePts('p25')} fill="none" stroke="#7aa60d" strokeWidth="1.6" opacity="0.85" />
 
         {/* Median */}
-        <polyline points={linePts('median_pct')} fill="none" stroke="#22d3ee" strokeWidth="2.5" />
+        <polyline points={linePts('median_pct')} fill="none" stroke="#bafa1e" strokeWidth="2.5" />
 
         {/* X labels */}
         {steps.map((d) => (
           <g key={d.step}>
-            <circle cx={xScale(d.step)} cy={yScale(d.median_pct)} r="3.5" fill="#22d3ee" />
-            <text x={xScale(d.step)} y={H - 10} textAnchor="middle" fill="#64748b" fontSize="11">
+            <circle cx={xScale(d.step)} cy={yScale(d.median_pct)} r="3.5" fill="#bafa1e" />
+            <text x={xScale(d.step)} y={H - 10} textAnchor="middle" fill="#95a09a" fontSize="11">
               {d.step}
             </text>
           </g>
         ))}
       </svg>
-      <div className="flex items-center justify-center space-x-4 text-[10px] text-slate-400 mt-1">
-        <span className="flex items-center space-x-1"><span className="w-4 h-0.5 bg-cyan-400 inline-block" /> Median</span>
-        <span className="flex items-center space-x-1"><span className="w-4 h-0.5 bg-blue-400 inline-block" /> P25 / P75</span>
-        <span className="text-slate-500">X-Axis: Bar ke Depan (horizon)</span>
+      <div className="flex items-center justify-center space-x-4 text-[10px] text-on-surface-variant mt-1">
+        <span className="flex items-center space-x-1"><span className="w-4 h-0.5 bg-primary inline-block" /> Median</span>
+        <span className="flex items-center space-x-1"><span className="w-4 h-0.5 bg-[#7aa60d] inline-block" /> P25 / P75</span>
+        <span className="text-secondary">X-Axis: Bar ke Depan (horizon)</span>
       </div>
     </div>
   );
@@ -118,8 +118,8 @@ function ProbeSparkline({ values }) {
   }).join(' ');
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label="Probe window shape">
-      <polyline points={pts} fill="none" stroke="#22d3ee" strokeWidth="2" />
-      <circle cx={W} cy={pts.split(' ').pop().split(',')[1]} r="3" fill="#22d3ee" />
+      <polyline points={pts} fill="none" stroke="#bafa1e" strokeWidth="2.2" />
+      <circle cx={W} cy={pts.split(' ').pop().split(',')[1]} r="3.5" fill="#bafa1e" />
     </svg>
   );
 }
@@ -132,40 +132,40 @@ function MethodCard({ label, data }) {
   const score = data?.segments?.[0]?.score ?? 0;
 
   return (
-    <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col space-y-2.5">
+    <div className="p-4 rounded-2xl neu-inset flex flex-col space-y-2.5">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-1.5">
-          <Crosshair className="w-3.5 h-3.5 text-cyan-400" />
+        <span className="text-xs font-bold text-on-surface uppercase tracking-wider flex items-center space-x-1.5">
+          <Crosshair className="w-3.5 h-3.5 text-primary" />
           <span>{label}</span>
         </span>
         <VerdictBadge verdict={verdict} />
       </div>
 
       <div className="grid grid-cols-2 gap-2 text-center">
-        <div className="p-2 rounded-lg bg-slate-800/40 border border-slate-700/40">
-          <div className="text-[10px] text-slate-400">Prob Naik</div>
-          <div className={`text-lg font-black font-mono ${probUp >= 0.55 ? 'text-emerald-400' : probUp <= 0.45 ? 'text-rose-400' : 'text-slate-200'}`}>
+        <div className="p-2.5 rounded-2xl neu-card">
+          <div className="text-[10px] text-on-surface-variant">Prob Naik</div>
+          <div className={`text-lg font-black font-mono ${probUp >= 0.55 ? 'text-tertiary' : probUp <= 0.45 ? 'text-error' : 'text-on-surface'}`}>
             {Math.round(probUp * 100)}%
           </div>
         </div>
-        <div className="p-2 rounded-lg bg-slate-800/40 border border-slate-700/40">
-          <div className="text-[10px] text-slate-400">Expected Ret.</div>
-          <div className={`text-lg font-black font-mono ${expected >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+        <div className="p-2.5 rounded-2xl neu-card">
+          <div className="text-[10px] text-on-surface-variant">Expected Ret.</div>
+          <div className={`text-lg font-black font-mono ${expected >= 0 ? 'text-tertiary' : 'text-error'}`}>
             {formatPercent(expected)}
           </div>
         </div>
       </div>
 
-      <div className="text-[11px] text-slate-400 space-y-1">
+      <div className="text-[11px] text-on-surface-variant space-y-1">
         <div className="flex justify-between">
           <span>Top Match:</span>
-          <span className="text-slate-300 font-mono">
+          <span className="text-on-surface font-mono font-medium">
             {top.start_date ? `${formatDateShort(top.start_date)} → ${formatDateShort(top.end_date)}` : '—'}
           </span>
         </div>
         <div className="flex justify-between">
           <span>Best Score:</span>
-          <span className="text-cyan-300 font-mono font-bold">{score.toFixed(3)}</span>
+          <span className="text-primary font-mono font-bold">{score.toFixed(3)}</span>
         </div>
       </div>
     </div>
@@ -220,23 +220,23 @@ function SegmentComparisonChart({ probeValues = [], segment, probeLen = 30, onCl
   const isProfit = lastFwdReturn >= 0;
 
   return (
-    <div className="p-4 sm:p-5 rounded-2xl bg-[#090e18] border border-cyan-500/40 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
+    <div className="p-5 rounded-3xl clay-card space-y-4 animate-in fade-in zoom-in-95 duration-200">
       {/* Header Info */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/60 pb-3">
         <div className="flex items-center space-x-3">
-          <div className="w-8 h-8 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center shadow-md shadow-cyan-500/20">
-            <LineChart className="w-4 h-4 text-cyan-400" />
+          <div className="w-9 h-9 rounded-2xl bg-primary-fixed border border-primary/25 clay-pill flex items-center justify-center">
+            <LineChart className="w-4 h-4 text-primary" />
           </div>
           <div>
             <div className="flex items-center space-x-2">
-              <span className="text-xs font-bold text-white">
+              <span className="text-xs font-bold text-on-surface">
                 Grafik Komparasi: Probe Terkini vs Pola Historis
               </span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 font-mono">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-primary-fixed border border-primary/25 text-primary font-mono clay-pill">
                 {Math.round(segment.score * 100)}% Match
               </span>
             </div>
-            <p className="text-[11px] text-slate-400 font-mono">
+            <p className="text-[11px] text-on-surface-variant font-mono">
               Periode Segmen: {formatDateShort(segment.start_date)} → {formatDateShort(segment.end_date)}
             </p>
           </div>
@@ -244,14 +244,14 @@ function SegmentComparisonChart({ probeValues = [], segment, probeLen = 30, onCl
 
         <div className="flex items-center space-x-3">
           <div className="text-right">
-            <div className="text-[10px] text-slate-400">Hasil Nyata Setelah Segmen (+15 bar)</div>
-            <div className={`text-sm sm:text-base font-black font-mono ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
+            <div className="text-[10px] text-on-surface-variant">Hasil Nyata Setelah Segmen (+15 bar)</div>
+            <div className={`text-sm sm:text-base font-black font-mono ${isProfit ? 'text-tertiary' : 'text-error'}`}>
               {isProfit ? '+' : ''}{lastFwdReturn}%
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors"
+            className="p-1.5 rounded-xl neu-btn text-on-surface-variant hover:text-on-surface cursor-pointer"
             title="Tutup Grafik Komparasi"
           >
             <X className="w-4 h-4" />
@@ -260,10 +260,10 @@ function SegmentComparisonChart({ probeValues = [], segment, probeLen = 30, onCl
       </div>
 
       {/* SVG Canvas */}
-      <div className="relative bg-[#050811] rounded-xl p-2 border border-slate-800/80">
+      <div className="relative neu-inset rounded-2xl p-3">
         <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto">
           {/* Grid lines & zero baseline */}
-          <line x1={mL} x2={W - mR} y1={yScale(0)} y2={yScale(0)} stroke="#1e293b" strokeDasharray="3 3" />
+          <line x1={mL} x2={W - mR} y1={yScale(0)} y2={yScale(0)} stroke="#2c3531" strokeDasharray="3 3" />
 
           {/* Transition vertical line */}
           <line
@@ -271,32 +271,32 @@ function SegmentComparisonChart({ probeValues = [], segment, probeLen = 30, onCl
             x2={xScale(probe.length - 1)}
             y1={mT}
             y2={H - mB}
-            stroke="#475569"
+            stroke="#545e59"
             strokeDasharray="4 4"
           />
           <text
             x={xScale(probe.length - 1)}
             y={mT - 6}
             textAnchor="middle"
-            fill="#94a3b8"
+            fill="#95a09a"
             fontSize="10"
             fontFamily="monospace"
           >
             Batas Probe → Kelanjutan Lanjutan
           </text>
 
-          {/* Line 1: Probe Terkini (Cyan Line) */}
-          <polyline points={probePts} fill="none" stroke="#22d3ee" strokeWidth="2.5" />
-          <circle cx={xScale(probe.length - 1)} cy={yScale(probe[probe.length - 1])} r="4" fill="#22d3ee" />
+          {/* Line 1: Probe Terkini */}
+          <polyline points={probePts} fill="none" stroke="#38bdf8" strokeWidth="2.5" />
+          <circle cx={xScale(probe.length - 1)} cy={yScale(probe[probe.length - 1])} r="4" fill="#38bdf8" />
 
-          {/* Line 2: Segmen Historis (Amber/Gold Line) */}
-          <polyline points={segPts} fill="none" stroke="#f59e0b" strokeWidth="2" strokeDasharray="4 2" opacity="0.9" />
+          {/* Line 2: Segmen Historis */}
+          <polyline points={segPts} fill="none" stroke="#e6b34b" strokeWidth="2" strokeDasharray="4 2" opacity="0.9" />
 
-          {/* Line 3: Forward Actual Continuation (Emerald / Rose Line) */}
+          {/* Line 3: Forward Actual Continuation */}
           <polyline
             points={fwdPts}
             fill="none"
-            stroke={isProfit ? '#10b981' : '#f43f5e'}
+            stroke={isProfit ? '#4ade80' : '#f05a66'}
             strokeWidth="2.5"
             strokeDasharray="3 2"
           />
@@ -304,14 +304,14 @@ function SegmentComparisonChart({ probeValues = [], segment, probeLen = 30, onCl
             cx={xScale(totalSteps - 1)}
             cy={yScale(fwdVals[fwdVals.length - 1])}
             r="4.5"
-            fill={isProfit ? '#10b981' : '#f43f5e'}
+            fill={isProfit ? '#4ade80' : '#f05a66'}
           />
 
           {/* End Point Return Label */}
           <text
             x={xScale(totalSteps - 1) + 4}
             y={yScale(fwdVals[fwdVals.length - 1]) + 4}
-            fill={isProfit ? '#10b981' : '#f43f5e'}
+            fill={isProfit ? '#4ade80' : '#f05a66'}
             fontSize="11"
             fontWeight="bold"
             fontFamily="monospace"
@@ -321,23 +321,23 @@ function SegmentComparisonChart({ probeValues = [], segment, probeLen = 30, onCl
         </svg>
 
         {/* Legend */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2 text-[11px] border-t border-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2 text-[11px] border-t border-outline-variant/60">
           <div className="flex flex-wrap items-center gap-4">
-            <span className="flex items-center space-x-1.5 text-cyan-300 font-semibold">
-              <span className="w-4 h-0.5 bg-cyan-400 inline-block" />
+            <span className="flex items-center space-x-1.5 text-[#38bdf8] font-semibold">
+              <span className="w-4 h-0.5 bg-[#38bdf8] inline-block" />
               <span>Probe Terkini ({probeLen} bar)</span>
             </span>
-            <span className="flex items-center space-x-1.5 text-amber-400 font-semibold">
-              <span className="w-4 h-0.5 bg-amber-400 inline-block border-b border-dashed" />
+            <span className="flex items-center space-x-1.5 text-[#e6b34b] font-semibold">
+              <span className="w-4 h-0.5 bg-[#e6b34b] inline-block border-b border-dashed" />
               <span>Segmen Historis ({formatDateShort(segment.start_date)} - {formatDateShort(segment.end_date)})</span>
             </span>
-            <span className={`flex items-center space-x-1.5 font-semibold ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
-              <span className={`w-4 h-0.5 inline-block ${isProfit ? 'bg-emerald-400' : 'bg-rose-400'}`} />
+            <span className={`flex items-center space-x-1.5 font-semibold ${isProfit ? 'text-tertiary' : 'text-error'}`}>
+              <span className={`w-4 h-0.5 inline-block ${isProfit ? 'bg-tertiary' : 'bg-error'}`} />
               <span>Kelanjutan Nyata Historis ({isProfit ? '+' : ''}{lastFwdReturn}%)</span>
             </span>
           </div>
 
-          <span className="text-[10px] text-slate-500 font-mono">
+          <span className="text-[10px] text-secondary font-mono">
             Y-Axis: Normalized Price Return (%)
           </span>
         </div>
@@ -345,27 +345,27 @@ function SegmentComparisonChart({ probeValues = [], segment, probeLen = 30, onCl
 
       {/* Numerical Stats Breakdown */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center text-xs">
-        <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
-          <span className="text-slate-400 text-[10px] block">Kemiripan Pola Harga</span>
-          <span className="font-mono font-bold text-cyan-400">
+        <div className="p-2.5 rounded-2xl neu-inset">
+          <span className="text-on-surface-variant text-[10px] block">Kemiripan Pola Harga</span>
+          <span className="font-mono font-bold text-[#38bdf8]">
             {Math.round((segment.components?.price ?? segment.score ?? 0.8) * 100)}%
           </span>
         </div>
-        <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
-          <span className="text-slate-400 text-[10px] block">Kemiripan Volume</span>
-          <span className="font-mono font-bold text-orange-400">
+        <div className="p-2.5 rounded-2xl neu-inset">
+          <span className="text-on-surface-variant text-[10px] block">Kemiripan Volume</span>
+          <span className="font-mono font-bold text-[#e6b34b]">
             {Math.round((segment.components?.volume ?? 0.7) * 100)}%
           </span>
         </div>
-        <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
-          <span className="text-slate-400 text-[10px] block">Kemiripan Indikator</span>
-          <span className="font-mono font-bold text-indigo-400">
+        <div className="p-2.5 rounded-2xl neu-inset">
+          <span className="text-on-surface-variant text-[10px] block">Kemiripan Indikator</span>
+          <span className="font-mono font-bold text-primary">
             {Math.round((segment.components?.indicators ?? 0.75) * 100)}%
           </span>
         </div>
-        <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
-          <span className="text-slate-400 text-[10px] block">Rentang Harga Historis</span>
-          <span className="font-mono font-bold text-slate-200">
+        <div className="p-2.5 rounded-2xl neu-inset">
+          <span className="text-on-surface-variant text-[10px] block">Rentang Harga Historis</span>
+          <span className="font-mono font-bold text-on-surface">
             ${segment.start_price || '—'} → ${segment.end_price || '—'}
           </span>
         </div>
@@ -381,10 +381,6 @@ export default function SimilarityPanel({ symbol, period = '3mo' }) {
   const [error, setError] = useState(null);
   const [selectedSegment, setSelectedSegment] = useState(null);
 
-  // Otomatis sinkronkan parameter kemiripan fraktal dengan timeframe grafik yang dipilih:
-  // '15m' -> intraday 15m, rentang 60d
-  // '1h', '4h' -> hourly 1h, rentang 730d
-  // '1d', '3mo' -> daily 1d, rentang max
   const resolvedTimeframe = period === '15m' ? '15m' : (period === '1h' || period === '4h') ? '1h' : '1d';
   const resolvedHistPeriod = resolvedTimeframe === '15m' ? '60d' : resolvedTimeframe === '1h' ? '730d' : 'max';
 
@@ -416,49 +412,48 @@ export default function SimilarityPanel({ symbol, period = '3mo' }) {
   const isLive = data?.data_source === 'live';
 
   return (
-    <div className="p-5 rounded-2xl glass-panel border border-slate-800 space-y-5">
+    <div className="p-5 rounded-3xl clay-card space-y-5">
       {/* Header / Controls */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+          <div className="w-10 h-10 rounded-2xl clay-btn-primary flex items-center justify-center">
             <History className="w-5 h-5 text-white" />
           </div>
           <div>
             <div className="flex items-center space-x-2">
-              <span className="text-xs font-bold text-indigo-400 uppercase tracking-widest">
+              <span className="text-xs font-bold text-primary uppercase tracking-widest">
                 Historical Similarity Engine
               </span>
               {isLive ? (
-                <span className="text-[10px] text-emerald-400 flex items-center space-x-0.5">
+                <span className="text-[10px] text-tertiary font-semibold flex items-center space-x-0.5">
                   <Database className="w-3 h-3" /> LIVE DATA
                 </span>
               ) : (
-                <span className="text-[10px] text-amber-400 flex items-center space-x-0.5">
+                <span className="text-[10px] text-[#e6b34b] font-semibold flex items-center space-x-0.5">
                   <Database className="w-3 h-3" /> SYNTHETIC FALLBACK
                 </span>
               )}
             </div>
-            <h3 className="text-base font-bold text-white mt-0.5">
+            <h3 className="text-base font-headline font-bold text-on-surface mt-0.5">
               Baca Arah Pergerakan dari Pola Historis yang Mirip
             </h3>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-          {/* Synchronized Timeframe Badge (Otomatis Mengikuti Timeframe Grafik) */}
+        <div className="flex flex-wrap items-center gap-2.5 text-xs font-mono">
           <div
-            className="flex items-center space-x-1.5 bg-slate-900/90 px-3 py-1.5 rounded-lg border border-slate-800"
+            className="flex items-center space-x-1.5 neu-inset px-3 py-1.5 rounded-2xl"
             title="Timeframe analisis ini otomatis tersinkronisasi dengan timeframe yang dipilih pada grafik di atas"
           >
-            <Clock className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="text-[11px] text-slate-400">Timeframe Grafik:</span>
-            <span className="text-cyan-300 font-bold uppercase">{period}</span>
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse ml-0.5" title="Tersinkronisasi dengan grafik" />
+            <Clock className="w-3.5 h-3.5 text-primary" />
+            <span className="text-[11px] text-on-surface-variant">Timeframe Grafik:</span>
+            <span className="text-primary font-bold uppercase">{period}</span>
+            <span className="w-1.5 h-1.5 rounded-full bg-tertiary animate-pulse ml-0.5" title="Tersinkronisasi dengan grafik" />
           </div>
 
           {/* Probe length selector */}
-          <div className="flex items-center space-x-1 bg-slate-900 p-1 rounded-lg border border-slate-800">
-            <Fingerprint className="w-3.5 h-3.5 text-slate-500 mx-1" />
+          <div className="flex items-center space-x-1 neu-inset p-1 rounded-2xl">
+            <Fingerprint className="w-3.5 h-3.5 text-secondary mx-1" />
             {[15, 30, 60].map((pl) => {
               const isBest = data?.best_probe_len === pl;
               return (
@@ -466,13 +461,13 @@ export default function SimilarityPanel({ symbol, period = '3mo' }) {
                   key={pl}
                   onClick={() => setProbeLen(pl)}
                   title={isBest ? 'Probe terbaik (otomatis algoritma)' : `Window probe ${pl} bar`}
-                  className={`px-3 py-1.5 rounded-md font-semibold transition-all relative ${
-                    probeLen === pl ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
+                  className={`px-3 py-1.5 rounded-xl font-semibold transition-all relative cursor-pointer ${
+                    probeLen === pl ? 'clay-btn-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'
                   }`}
                 >
                   {pl}
                   {isBest && probeLen !== pl && (
-                    <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-emerald-400" />
+                    <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-tertiary" />
                   )}
                 </button>
               );
@@ -483,50 +478,50 @@ export default function SimilarityPanel({ symbol, period = '3mo' }) {
 
       {loading ? (
         <div className="py-12 text-center space-y-3">
-          <div className="w-8 h-8 border-3 border-indigo-500 border-t-transparent rounded-full animate-spin mx-auto"></div>
-          <p className="text-sm text-slate-400">
-            Mencocokkan probe ({probeLen || 30} bar) dengan seluruh histori ({data?.data_source === 'live' ? 'data real' : 'data'} )...
+          <div className="w-8 h-8 border-3 border-primary border-t-transparent rounded-full animate-spin mx-auto"></div>
+          <p className="text-sm text-on-surface-variant">
+            Mencocokkan probe ({probeLen || 30} bar) dengan seluruh histori ({data?.data_source === 'live' ? 'data real' : 'data'})...
           </p>
         </div>
       ) : error ? (
-        <div className="p-6 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-center">
+        <div className="p-6 rounded-2xl bg-error-container border border-error/25 text-on-error-container text-center clay-pill">
           {error}
         </div>
       ) : !activeProbe ? (
-        <div className="p-6 rounded-xl bg-slate-900/50 border border-slate-800 text-slate-400 text-center">
+        <div className="p-6 rounded-2xl neu-inset text-on-surface-variant text-center">
           Data historis tidak mencukupi untuk analisis ini.
         </div>
       ) : (
         <>
           {/* Consensus banner */}
-          <div className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all ${
+          <div className={`p-4 rounded-2xl border clay-pill flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all ${
             consensus?.verdict === 'BULLISH'
-              ? 'bg-emerald-500/10 border-emerald-500/30'
+              ? 'bg-tertiary-container border-tertiary/25'
               : consensus?.verdict === 'BEARISH'
-              ? 'bg-rose-500/10 border-rose-500/30'
-              : 'bg-slate-800/30 border-slate-700/50'
+              ? 'bg-error-container border-error/25'
+              : 'neu-inset border-white/[0.08]'
           }`}>
             <div className="flex items-center space-x-4">
               <VerdictBadge verdict={consensus?.verdict || 'NEUTRAL'} size="lg" />
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-bold text-white">
+                  <span className="text-sm font-bold text-on-surface">
                     {confidencePct}% Confidence
                   </span>
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${
+                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
                     consensus?.is_statistically_significant
-                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                      : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                      ? 'bg-black/40 text-tertiary border-tertiary/25'
+                      : 'bg-[#241e11] text-[#e6b34b] border-[#e6b34b]/25'
                   }`}>
                     {consensus?.is_statistically_significant
                       ? `✓ WILCOXON SIGNIFICANT (p=${consensus?.p_value ?? '0.012'})`
                       : `⚠ NO STATISTICAL EDGE (p=${consensus?.p_value ?? '0.450'} ≥ 0.05)`}
                   </span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-cyan-300 border border-slate-700">
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono bg-black/40 text-primary border border-primary/25">
                     K={consensus?.sample_size_k || activeProbe.methods[0]?.segments?.length || 30} Analog
                   </span>
                 </div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
+                <div className="text-[11px] text-on-surface-variant mt-0.5">
                   Konsensus {activeProbe.methods.length} metode •
                   Prob naik {Math.round((consensus?.probability_up ?? 0.5) * 100)}% •
                   Kesepakatan metode {Math.round((consensus?.method_agreement ?? 0) * 100)}%
@@ -534,15 +529,15 @@ export default function SimilarityPanel({ symbol, period = '3mo' }) {
               </div>
             </div>
             <div className="text-right">
-              <div className="text-xs text-slate-400">Expected Return (15 bar)</div>
-              <div className={`text-2xl font-black font-mono ${(consensus?.expected_return_pct ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+              <div className="text-xs text-on-surface-variant">Expected Return (15 bar)</div>
+              <div className={`text-2xl font-black font-mono ${(consensus?.expected_return_pct ?? 0) >= 0 ? 'text-tertiary' : 'text-error'}`}>
                 {formatPercent(consensus?.expected_return_pct ?? 0)}
               </div>
             </div>
           </div>
 
           {/* 3 method cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             {activeProbe.methods.map((m) => (
               <MethodCard
                 key={m.method}
@@ -553,25 +548,25 @@ export default function SimilarityPanel({ symbol, period = '3mo' }) {
           </div>
 
           {/* Probe shape + Forward fan */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-            <div className="lg:col-span-1 p-4 rounded-xl bg-slate-900/50 border border-slate-800 space-y-2">
-              <div className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-1.5">
-                <GitCompareArrows className="w-4 h-4 text-cyan-400" />
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
+            <div className="lg:col-span-1 p-4 rounded-2xl neu-inset space-y-2">
+              <div className="text-xs font-bold text-on-surface uppercase tracking-wider flex items-center space-x-1.5">
+                <GitCompareArrows className="w-4 h-4 text-primary" />
                 <span>Bentuk Probe ({activeProbe.probe_len} bar)</span>
               </div>
               <ProbeSparkline values={activeProbe.probe_values} />
-              <div className="text-[11px] text-slate-500 font-mono">
+              <div className="text-[11px] text-secondary font-mono">
                 {activeProbe.probe_dates?.[0]} → {activeProbe.probe_dates?.[1]}
               </div>
             </div>
 
-            <div className="lg:col-span-2 p-4 rounded-xl bg-slate-900/50 border border-slate-800 space-y-2">
+            <div className="lg:col-span-2 p-4 rounded-2xl neu-inset space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-1.5">
-                  <Layers className="w-4 h-4 text-blue-400" />
+                <span className="text-xs font-bold text-on-surface uppercase tracking-wider flex items-center space-x-1.5">
+                  <Layers className="w-4 h-4 text-primary" />
                   <span>Proyeksi Arah (Fan Chart)</span>
                 </span>
-                <span className="text-[10px] text-slate-500">Agregat {activeProbe.methods[0]?.segments?.length || 0} segmen mirip</span>
+                <span className="text-[10px] text-secondary">Agregat {activeProbe.methods[0]?.segments?.length || 0} segmen mirip</span>
               </div>
               <ForwardFanChart distribution={activeProbe.forward_distribution} />
             </div>
@@ -581,16 +576,16 @@ export default function SimilarityPanel({ symbol, period = '3mo' }) {
           {activeProbe.methods[0]?.segments?.length > 0 && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-2">
+                <span className="text-xs font-bold text-on-surface uppercase tracking-wider flex items-center space-x-2">
                   <span>Segmen Historis Paling Mirip (Top {activeProbe.methods[0].segments.length})</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-normal">
+                  <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-primary-fixed text-primary border border-primary/25 font-normal clay-pill">
                     Klik "Lihat Grafik" untuk komparasi kurva
                   </span>
                 </span>
                 {selectedSegment && (
                   <button
                     onClick={() => setSelectedSegment(null)}
-                    className="text-[11px] text-slate-400 hover:text-white underline"
+                    className="text-[11px] text-on-surface-variant hover:text-on-surface underline cursor-pointer"
                   >
                     Tutup Tampilan Grafik
                   </button>
@@ -608,19 +603,19 @@ export default function SimilarityPanel({ symbol, period = '3mo' }) {
                 />
               )}
 
-              <div className="overflow-x-auto rounded-xl border border-slate-800 bg-[#0c121e]/80">
+              <div className="overflow-x-auto rounded-2xl neu-inset p-1">
                 <table className="w-full text-left text-[11px] border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-800 bg-slate-900/80 text-slate-400 uppercase tracking-wider font-semibold">
-                      <th className="py-2 px-3">#</th>
-                      <th className="py-2 px-3">Rentang Tanggal</th>
-                      <th className="py-2 px-3">Skor (3 metode)</th>
-                      <th className="py-2 px-3">P / V / Ind</th>
-                      <th className="py-2 px-3">Return 5/10/15</th>
-                      <th className="py-2 px-3 text-center">Grafik Komparasi</th>
+                    <tr className="border-b border-outline-variant/60 text-on-surface-variant uppercase tracking-wider font-semibold">
+                      <th className="py-2.5 px-3">#</th>
+                      <th className="py-2.5 px-3">Rentang Tanggal</th>
+                      <th className="py-2.5 px-3">Skor (3 metode)</th>
+                      <th className="py-2.5 px-3">P / V / Ind</th>
+                      <th className="py-2.5 px-3">Return 5/10/15</th>
+                      <th className="py-2.5 px-3 text-center">Grafik Komparasi</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/60 font-mono">
+                  <tbody className="divide-y divide-outline-variant/45 font-mono">
                     {activeProbe.methods[0].segments.map((seg, idx) => {
                       const comp = seg.components || {};
                       const fwd = seg.forward_returns || {};
@@ -631,22 +626,22 @@ export default function SimilarityPanel({ symbol, period = '3mo' }) {
                           key={idx}
                           className={`transition-colors ${
                             isSelected
-                              ? 'bg-cyan-500/10 border-l-2 border-cyan-400'
-                              : 'hover:bg-slate-800/40'
+                              ? 'bg-primary-fixed/60'
+                              : 'hover:bg-white/[0.04]'
                           }`}
                         >
-                          <td className="py-2 px-3 text-slate-500">{idx + 1}</td>
-                          <td className="py-2 px-3 text-slate-200">
+                          <td className="py-2.5 px-3 text-secondary">{idx + 1}</td>
+                          <td className="py-2.5 px-3 text-on-surface">
                             {formatDateShort(seg.start_date)} → {formatDateShort(seg.end_date)}
                           </td>
-                          <td className="py-2 px-3">
+                          <td className="py-2.5 px-3">
                             <span className="inline-flex items-center space-x-1.5">
                               {activeProbe.methods.map((m) => {
                                 const mseg = m.segments?.find((s) => s.start_date === seg.start_date && s.end_date === seg.end_date);
                                 const sc = mseg?.score;
                                 return (
-                                  <span key={m.method} className={`px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[9px] font-bold ${
-                                    sc >= 0.8 ? 'text-emerald-400' : sc >= 0.6 ? 'text-blue-400' : 'text-slate-400'
+                                  <span key={m.method} className={`px-2 py-0.5 rounded-full bg-[#161b18] border border-white/10 text-[9px] font-bold ${
+                                    sc >= 0.8 ? 'text-tertiary' : sc >= 0.6 ? 'text-primary' : 'text-on-surface-variant'
                                   }`}>
                                     {sc != null ? sc.toFixed(2) : '—'}
                                   </span>
@@ -654,28 +649,28 @@ export default function SimilarityPanel({ symbol, period = '3mo' }) {
                               })}
                             </span>
                           </td>
-                          <td className="py-2 px-3 text-[10px] text-slate-400">
-                            {comp.price?.toFixed(2)}/<span className="text-orange-400">{comp.volume?.toFixed(2)}</span>/<span className="text-indigo-400">{comp.indicators?.toFixed(2)}</span>
+                          <td className="py-2.5 px-3 text-[10px] text-on-surface-variant">
+                            {comp.price?.toFixed(2)}/<span className="text-[#e6b34b]">{comp.volume?.toFixed(2)}</span>/<span className="text-primary">{comp.indicators?.toFixed(2)}</span>
                           </td>
-                          <td className="py-2 px-3">
+                          <td className="py-2.5 px-3">
                             {[5, 10, 15].map((h) => {
                               const v = fwd[h];
-                              if (v === undefined) return <span key={h} className="text-slate-600">—</span>;
+                              if (v === undefined) return <span key={h} className="text-secondary">—</span>;
                               return (
-                                <span key={h} className={`px-1 ${v >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                <span key={h} className={`px-1 font-semibold ${v >= 0 ? 'text-tertiary' : 'text-error'}`}>
                                   {v >= 0 ? '+' : ''}{v}%
                                 </span>
                               );
                             })}
                           </td>
-                          <td className="py-2 px-3 text-center">
+                          <td className="py-2.5 px-3 text-center">
                             <button
                               type="button"
                               onClick={() => setSelectedSegment(isSelected ? null : seg)}
-                              className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${
+                              className={`inline-flex items-center space-x-1 px-3 py-1 rounded-xl text-[10px] font-bold transition-all cursor-pointer ${
                                 isSelected
-                                  ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/30'
-                                  : 'bg-slate-800/90 hover:bg-slate-700 text-cyan-400 hover:text-white border border-slate-700'
+                                  ? 'clay-btn-primary text-on-primary'
+                                  : 'neu-btn text-primary hover:text-on-surface'
                               }`}
                               title="Buka grafik komparasi pergerakan segmen historis ini"
                             >
@@ -689,7 +684,7 @@ export default function SimilarityPanel({ symbol, period = '3mo' }) {
                   </tbody>
                 </table>
               </div>
-              <p className="text-[10px] text-slate-500">
+              <p className="text-[10px] text-secondary">
                 P/V/Ind = Skor komponen Price / Volume / Indicator (bobot 65% / 15% / 20%). Ini alat bantu analisis, bukan saran investasi (NFA).
               </p>
             </div>

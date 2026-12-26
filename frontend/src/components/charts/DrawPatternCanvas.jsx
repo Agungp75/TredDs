@@ -12,12 +12,12 @@ export default function DrawPatternCanvas({ onSearch, isSearching }) {
   const [points, setPoints] = useState([]);
   const [hasDrawing, setHasDrawing] = useState(false);
 
-  // Palet Obsidian
-  const GRID_COLOR = 'rgba(167, 139, 250, 0.07)';
-  const LINE_COLOR = '#a78bfa';
-  const GLOW_COLOR = 'rgba(167, 139, 250, 0.5)';
-  const DOT_COLOR = '#ede9fe';
-  const AXIS_COLOR = 'rgba(161, 161, 170, 0.35)';
+  // Palet Dark Obsidian & Acid-Lime
+  const GRID_COLOR = 'rgba(186, 250, 30, 0.08)';
+  const LINE_COLOR = '#bafa1e';
+  const GLOW_COLOR = 'rgba(186, 250, 30, 0.45)';
+  const DOT_COLOR = '#f3f6f4';
+  const AXIS_COLOR = 'rgba(149, 160, 154, 0.55)';
 
   const getCanvasPos = (e, canvas) => {
     const rect = canvas.getBoundingClientRect();
@@ -106,8 +106,8 @@ export default function DrawPatternCanvas({ onSearch, isSearching }) {
     const last = pts[pts.length - 1];
     ctx.beginPath();
     ctx.arc(last.x * W, last.y * H, W > 900 ? 6 : 5, 0, Math.PI * 2);
-    ctx.fillStyle = '#ede9fe';
-    ctx.shadowColor = '#a78bfa';
+    ctx.fillStyle = '#4ade80';
+    ctx.shadowColor = 'rgba(74, 222, 128, 0.55)';
     ctx.shadowBlur = 12;
     ctx.fill();
   }, []);
@@ -187,20 +187,19 @@ export default function DrawPatternCanvas({ onSearch, isSearching }) {
   return (
     <div className="space-y-3.5 font-body">
       {/* Instruction hint */}
-      <div className="flex items-start gap-3 p-3.5 rounded-xl bg-surface-container border border-outline-variant/60 text-on-surface-variant text-xs sm:text-sm">
-        <Sparkles className="w-4 h-4 xl:w-5 xl:h-5 mt-0.5 shrink-0 text-primary" />
-        <span className="leading-relaxed">
-          Gambar bentuk grafik yang ingin dicari (misal: <strong className="text-on-surface">Segitiga Simetris, Double Bottom W, atau Bullish Breakout</strong>).
-          Sistem <strong className="text-primary font-semibold">otomatis menguji timeframe tercepat (15m / 1h dalam 24 jam terakhir)</strong> yang paling presisi membentuk pola.
+      <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl neu-inset text-on-surface-variant text-xs font-mono">
+        <Sparkles className="w-3.5 h-3.5 shrink-0 text-primary" />
+        <span>
+          Gambar pola harga (misal Segitiga, Double Bottom W) — <strong className="text-primary">otomatis diuji pada timeframe tercepat (15m / 1h)</strong>.
         </span>
       </div>
 
       {/* Canvas area */}
-      <div className="relative rounded-xl overflow-hidden border border-outline-variant/80 bg-surface-container-lowest h-44 sm:h-52 md:h-64 lg:h-72 xl:h-80 shadow-inner">
+      <div className="relative rounded-3xl overflow-hidden neu-inset h-44 sm:h-52 md:h-64 lg:h-72 xl:h-80">
         {/* Empty state hint */}
         {points.length === 0 && (
           <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none select-none px-4 text-center">
-            <PenLine className="w-8 h-8 sm:w-10 sm:h-10 text-primary/30 mb-2 sm:mb-2.5" />
+            <PenLine className="w-8 h-8 sm:w-10 sm:h-10 text-primary/35 mb-2 sm:mb-2.5" />
             <span className="text-on-surface-variant text-xs sm:text-sm font-medium">Gambar pola di sini...</span>
             <span className="text-secondary text-[11px] sm:text-xs mt-0.5 font-mono">
               Klik & seret kursor atau sentuh layar untuk mulai
@@ -224,11 +223,11 @@ export default function DrawPatternCanvas({ onSearch, isSearching }) {
 
       {/* Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-3">
           <button
             onClick={handleClear}
             disabled={points.length === 0 || isSearching}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-surface-container-high hover:bg-surface-bright border border-outline-variant/60 text-on-surface text-xs font-mono font-medium transition-all disabled:opacity-40 disabled:cursor-not-allowed active:scale-95 shadow-sm"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-2xl neu-btn text-on-surface text-xs font-mono font-medium cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
             <span>Clear</span>
@@ -237,11 +236,11 @@ export default function DrawPatternCanvas({ onSearch, isSearching }) {
           <button
             onClick={handleSearch}
             disabled={!hasDrawing || isSearching}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg font-mono font-semibold text-xs transition-all bg-primary hover:bg-primary-container text-on-primary shadow-md disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
+            className="flex items-center gap-2 px-5 py-2.5 rounded-2xl font-mono font-semibold text-xs clay-btn-primary cursor-pointer"
           >
             {isSearching ? (
               <>
-                <span className="w-3.5 h-3.5 border-2 border-on-primary/30 border-t-on-primary rounded-full animate-spin" />
+                <span className="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
                 <span>Memindai Fraktal...</span>
               </>
             ) : (

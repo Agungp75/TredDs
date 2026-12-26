@@ -2,7 +2,7 @@ import React from 'react';
 
 /**
  * AtredLogo
- * Logo resmi ATRED berbasis referensi desain SVG kustom.
+ * Logo resmi ATRED dengan palet Dark Matte Obsidian & Acid-Lime.
  */
 export default function AtredLogo({ className = "h-8 w-auto", size = 32 }) {
   return (
@@ -14,17 +14,23 @@ export default function AtredLogo({ className = "h-8 w-auto", size = 32 }) {
       height={size}
       className={className}
     >
-      <rect width="120" height="120" rx="28" fill="#121215" stroke="#27272a" strokeWidth="2" />
+      <defs>
+        <linearGradient id="atredObsidianBg" x1="12" y1="10" x2="108" y2="112" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#1b211e" />
+          <stop offset="100%" stopColor="#0d100f" />
+        </linearGradient>
+      </defs>
+      <rect width="120" height="120" rx="28" fill="url(#atredObsidianBg)" stroke="#2b3430" strokeWidth="2.5" />
       <path
         d="M24 88 L44 48 L62 70 L82 32 L96 46"
-        stroke="#a78bfa"
-        strokeWidth="6"
+        stroke="#bafa1e"
+        strokeWidth="6.5"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <circle cx="82" cy="32" r="6" fill="#34d399" stroke="#121215" strokeWidth="2" />
-      <path d="M82 32 L96 46" stroke="#34d399" strokeWidth="4" strokeLinecap="round" />
-      <path d="M28 92 C45 92, 75 92, 92 92" stroke="#52525b" strokeWidth="2" strokeDasharray="4 4" />
+      <circle cx="82" cy="32" r="7" fill="#bafa1e" stroke="#0d100f" strokeWidth="2.5" />
+      <path d="M82 32 L96 46" stroke="#4ade80" strokeWidth="4.5" strokeLinecap="round" />
+      <path d="M28 92 C45 92, 75 92, 92 92" stroke="#46524c" strokeWidth="2.5" strokeDasharray="4 4" />
     </svg>
   );
 }

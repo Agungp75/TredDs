@@ -2,16 +2,16 @@ import React from 'react';
 
 export default function DisclaimerFooter() {
   return (
-    <footer className="w-full bg-surface-container-lowest border-t border-outline-variant/60 mt-auto select-none">
+    <footer className="w-full bg-[#090c0b]/95 border-t border-white/[0.08] mt-auto select-none">
       <div className="max-w-[1720px] mx-auto px-6 xl:px-10 py-8">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-8">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-5 mb-8">
           {/* Col 1 */}
-          <div className="space-y-3">
+          <div className="space-y-3 p-5 rounded-2xl neu-card">
             <div className="flex items-center gap-2">
               <span className="text-sm font-headline font-bold tracking-tight text-on-surface uppercase">
-                ATRED Quantitative Terminal
+                ATRED<span className="text-primary">.</span> Terminal
               </span>
-              <span className="px-1.5 py-0.5 text-[9px] font-mono rounded bg-surface-container-highest text-primary font-medium border border-outline-variant">
+              <span className="px-2 py-0.5 text-[9px] font-mono rounded bg-primary-fixed text-primary font-semibold border border-primary/30">
                 PRO v2.4
               </span>
             </div>
@@ -21,14 +21,14 @@ export default function DisclaimerFooter() {
           </div>
 
           {/* Col 2 */}
-          <div>
+          <div className="p-5 rounded-2xl neu-card">
             <div className="text-xs font-mono font-semibold uppercase tracking-wider text-on-surface mb-3">
               Engine & Runtimes
             </div>
             <div className="space-y-1.5 text-xs font-mono text-on-surface-variant">
               <div className="flex items-center justify-between">
                 <span>Kernel Status:</span>
-                <span className="text-tertiary">ONLINE (FastAPI / Cython)</span>
+                <span className="text-primary font-semibold">ONLINE (FastAPI)</span>
               </div>
               <div className="flex items-center justify-between">
                 <span>Model Stack:</span>
@@ -36,25 +36,25 @@ export default function DisclaimerFooter() {
               </div>
               <div className="flex items-center justify-between">
                 <span>Pattern Matcher:</span>
-                <span className="text-primary">SciPy Peaks & L2 Distance</span>
+                <span className="text-tertiary font-medium">SciPy Peaks & L2</span>
               </div>
             </div>
           </div>
 
           {/* Col 3 */}
-          <div>
+          <div className="p-5 rounded-2xl neu-card">
             <div className="text-xs font-mono font-semibold uppercase tracking-wider text-on-surface mb-3">
               Telemetry & Feeds
             </div>
             <div className="space-y-1.5 text-xs font-mono text-on-surface-variant">
               <div className="flex items-center justify-between">
                 <span>Ingress Latency:</span>
-                <span className="text-tertiary">4.2ms (Equinix NY4)</span>
+                <span className="text-primary font-semibold">4.2ms (Equinix NY4)</span>
               </div>
               <div className="flex items-center justify-between">
                 <span>WebSocket Stream:</span>
-                <span className="text-tertiary flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-tertiary animate-pulse"></span>
+                <span className="text-tertiary flex items-center gap-1 font-semibold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
                   Active Sync
                 </span>
               </div>
@@ -66,7 +66,7 @@ export default function DisclaimerFooter() {
           </div>
 
           {/* Col 4 */}
-          <div>
+          <div className="p-5 rounded-2xl neu-card">
             <div className="text-xs font-mono font-semibold uppercase tracking-wider text-on-surface mb-3">
               Regulatory & Compliance
             </div>
@@ -77,7 +77,7 @@ export default function DisclaimerFooter() {
         </div>
 
         {/* Bottom copyright */}
-        <div className="pt-6 border-t border-outline-variant/40 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-mono text-secondary">
+        <div className="pt-5 border-t border-white/[0.07] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-mono text-secondary">
           <div className="flex items-center gap-4">
             <span>© 2026 ATRED Quantitative Labs. All rights reserved.</span>
             <span className="hidden sm:inline">SEC / FINRA Algorithmic Disclosure Form BD-8</span>
@@ -85,7 +85,7 @@ export default function DisclaimerFooter() {
           <div className="flex items-center gap-6">
             <span className="text-on-surface-variant">API Spec v2.4</span>
             <span className="text-on-surface-variant">Risk Framework</span>
-            <span className="text-tertiary">Status: All Systems Normal</span>
+            <span className="text-primary font-semibold">Status: All Systems Normal</span>
           </div>
         </div>
       </div>

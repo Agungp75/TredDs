@@ -7,19 +7,19 @@ const VERDICT_CONFIG = {
   BULLISH: {
     label: 'Bullish',
     color: 'text-tertiary',
-    bg: 'bg-tertiary-container/30 text-tertiary border-tertiary/20',
+    bg: 'bg-tertiary-container text-on-tertiary-container border-tertiary/25 clay-pill',
     Icon: TrendingUp,
   },
   BEARISH: {
     label: 'Bearish',
     color: 'text-error',
-    bg: 'bg-error-container text-error border-error/20',
+    bg: 'bg-error-container text-on-error-container border-error/25 clay-pill',
     Icon: TrendingDown,
   },
   NEUTRAL: {
     label: 'Neutral',
     color: 'text-on-surface-variant',
-    bg: 'bg-surface-container-highest text-on-surface-variant border-outline-variant',
+    bg: 'neu-inset text-on-surface-variant border-white/[0.08]',
     Icon: Minus,
   },
 };
@@ -97,11 +97,11 @@ function OverlayCandleSparkline({
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // --- Dark gradient background ---
+    // --- Dark Matte Obsidian gradient background ---
     const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-    bgGrad.addColorStop(0, '#0d0d1a');
-    bgGrad.addColorStop(0.5, '#0a0a14');
-    bgGrad.addColorStop(1, '#060610');
+    bgGrad.addColorStop(0, '#0e1311');
+    bgGrad.addColorStop(0.5, '#0b0e0d');
+    bgGrad.addColorStop(1, '#070908');
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
@@ -185,8 +185,8 @@ function OverlayCandleSparkline({
     const stepX = innerW / totalSlots;
 
     // 4. Subtle grid lines
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.035)';
-    ctx.lineWidth = 0.5;
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+    ctx.lineWidth = 0.6;
     for (let i = 1; i <= 4; i++) {
       const gy = padTop + (innerH / 5) * i;
       ctx.beginPath();
@@ -204,7 +204,7 @@ function OverlayCandleSparkline({
       ctx.stroke();
     }
 
-    // 5. LAYER 1: ENVELOPE CHANNELS (Red upper dashed, Green lower dashed)
+    // 5. LAYER 1: ENVELOPE CHANNELS (Calm rose upper dashed, sage lower dashed)
     const smoothWindow = Math.max(3, Math.floor(N / 8));
     const highArr = candData.map((c) => c.high);
     const lowArr = candData.map((c) => c.low);
@@ -220,7 +220,7 @@ function OverlayCandleSparkline({
 
     // Draw filled area between envelopes (very subtle)
     ctx.save();
-    ctx.globalAlpha = 0.04;
+    ctx.globalAlpha = 0.08;
     ctx.beginPath();
     for (let i = 0; i < N; i++) {
       const cx = padX + (i + 0.5) * stepX;
@@ -234,17 +234,15 @@ function OverlayCandleSparkline({
       ctx.lineTo(cx, ly);
     }
     ctx.closePath();
-    ctx.fillStyle = 'rgba(128, 128, 200, 0.3)';
+    ctx.fillStyle = 'rgba(186, 250, 30, 0.08)';
     ctx.fill();
     ctx.restore();
 
-    // Upper envelope (Red dashed)
+    // Upper envelope (Coral dashed)
     ctx.save();
     ctx.setLineDash([6, 4]);
-    ctx.strokeStyle = '#e74c4c';
+    ctx.strokeStyle = '#f05a66';
     ctx.lineWidth = 1.4;
-    ctx.shadowColor = 'rgba(231, 76, 76, 0.3)';
-    ctx.shadowBlur = 3;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
@@ -257,13 +255,11 @@ function OverlayCandleSparkline({
     ctx.stroke();
     ctx.restore();
 
-    // Lower envelope (Green dashed)
+    // Lower envelope (Mint Emerald dashed)
     ctx.save();
     ctx.setLineDash([6, 4]);
-    ctx.strokeStyle = '#2ecc71';
+    ctx.strokeStyle = '#4ade80';
     ctx.lineWidth = 1.4;
-    ctx.shadowColor = 'rgba(46, 204, 113, 0.3)';
-    ctx.shadowBlur = 3;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
@@ -287,8 +283,8 @@ function OverlayCandleSparkline({
       const yLow = toY(c.low);
       const isBull = c.close >= c.open;
 
-      const bodyColor = isBull ? '#26a69a' : '#ef5350';
-      const wickColor = isBull ? 'rgba(38, 166, 154, 0.9)' : 'rgba(239, 83, 80, 0.9)';
+      const bodyColor = isBull ? '#4ade80' : '#f05a66';
+      const wickColor = isBull ? 'rgba(74, 222, 128, 0.9)' : 'rgba(240, 90, 102, 0.9)';
 
       // Wick
       ctx.beginPath();
@@ -305,23 +301,22 @@ function OverlayCandleSparkline({
       ctx.fillRect(cx - candleW / 2, bodyTop, candleW, bodyH);
 
       // Body border for definition
-      ctx.strokeStyle = isBull ? 'rgba(38, 166, 154, 0.7)' : 'rgba(239, 83, 80, 0.7)';
+      ctx.strokeStyle = isBull ? 'rgba(74, 222, 128, 0.7)' : 'rgba(240, 90, 102, 0.7)';
       ctx.lineWidth = 0.5;
       ctx.strokeRect(cx - candleW / 2, bodyTop, candleW, bodyH);
     });
 
-    // 7. LAYER 3: POLA INPUT GAMBAR (Yellow Solid Line — drawn pattern overlay)
+    // 7. LAYER 3: POLA INPUT GAMBAR (Signature Acid-Lime Solid Line)
     const activeProbe = Array.isArray(probeValues) && probeValues.length > 1
       ? probeValues
       : (Array.isArray(segmentValues) && segmentValues.length > 1 ? segmentValues : []);
 
     if (activeProbe.length > 1) {
       ctx.save();
-      // Glow effect for yellow line
-      ctx.strokeStyle = '#FFD700';
+      ctx.strokeStyle = '#bafa1e';
       ctx.lineWidth = 2.6;
-      ctx.shadowColor = 'rgba(255, 215, 0, 0.8)';
-      ctx.shadowBlur = 8;
+      ctx.shadowColor = 'rgba(186, 250, 30, 0.45)';
+      ctx.shadowBlur = 7;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -329,7 +324,6 @@ function OverlayCandleSparkline({
       activeProbe.forEach((pv, k) => {
         const u = k / (activeProbe.length - 1);
         const px = padX + (u * (N - 1) + 0.5) * stepX;
-        // Map normalized probe (0..1) to candle price range [cMin, cMax]
         const mappedPrice = cMin + pv * (cMax - cMin);
         const py = toY(mappedPrice);
         if (k === 0) ctx.moveTo(px, py);
@@ -337,29 +331,15 @@ function OverlayCandleSparkline({
       });
 
       ctx.stroke();
-
-      // Second pass for brightness
-      ctx.shadowBlur = 0;
-      ctx.strokeStyle = 'rgba(255, 235, 59, 0.4)';
-      ctx.lineWidth = 4.5;
-      ctx.stroke();
-
-      // Core line on top
-      ctx.strokeStyle = '#FFF176';
-      ctx.lineWidth = 1.8;
-      ctx.shadowColor = 'rgba(255, 215, 0, 0.9)';
-      ctx.shadowBlur = 3;
-      ctx.stroke();
-
       ctx.restore();
     }
 
     // 8. Divider between live and projection
     const divX = padX + N * stepX;
     ctx.save();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.strokeStyle = 'rgba(149, 160, 154, 0.28)';
     ctx.setLineDash([2, 3]);
-    ctx.lineWidth = 0.8;
+    ctx.lineWidth = 0.9;
     ctx.beginPath();
     ctx.moveTo(divX, padTop + 2);
     ctx.lineTo(divX, padTop + innerH);
@@ -372,13 +352,13 @@ function OverlayCandleSparkline({
       const startY = toY(lastClose);
       const endPrice = projPrices[projPrices.length - 1];
       const isBullFwd = endPrice >= lastClose;
-      const fwdColor = isBullFwd ? '#2ecc71' : '#e74c4c';
+      const fwdColor = isBullFwd ? '#4ade80' : '#f05a66';
 
       // Gradient fill under projection
       ctx.save();
       const fwdGrad = ctx.createLinearGradient(startX, padTop, padX + (N + M - 0.5) * stepX, padTop + innerH);
-      fwdGrad.addColorStop(0, isBullFwd ? 'rgba(46, 204, 113, 0.10)' : 'rgba(231, 76, 76, 0.10)');
-      fwdGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      fwdGrad.addColorStop(0, isBullFwd ? 'rgba(74, 222, 128, 0.16)' : 'rgba(240, 90, 102, 0.16)');
+      fwdGrad.addColorStop(1, 'rgba(11, 14, 13, 0)');
       ctx.fillStyle = fwdGrad;
       ctx.beginPath();
       ctx.moveTo(startX, startY);
@@ -395,9 +375,7 @@ function OverlayCandleSparkline({
       ctx.save();
       ctx.setLineDash([5, 4]);
       ctx.strokeStyle = fwdColor;
-      ctx.lineWidth = 1.8;
-      ctx.shadowColor = fwdColor;
-      ctx.shadowBlur = 5;
+      ctx.lineWidth = 1.9;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -421,18 +399,14 @@ function OverlayCandleSparkline({
       ctx.beginPath();
       ctx.arc(endX, endY, 2.2, 0, Math.PI * 2);
       ctx.fillStyle = fwdColor;
-      ctx.shadowColor = fwdColor;
-      ctx.shadowBlur = 6;
       ctx.fill();
       ctx.restore();
 
       // Live anchor dot
       ctx.save();
       ctx.beginPath();
-      ctx.arc(startX, startY, 2.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffffff';
-      ctx.shadowColor = '#ffffff';
-      ctx.shadowBlur = 5;
+      ctx.arc(startX, startY, 2.8, 0, Math.PI * 2);
+      ctx.fillStyle = '#38bdf8';
       ctx.fill();
       ctx.restore();
     }
@@ -440,7 +414,7 @@ function OverlayCandleSparkline({
     // 10. Corner labels
     ctx.save();
     ctx.font = '7px monospace';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+    ctx.fillStyle = 'rgba(149, 160, 154, 0.55)';
     ctx.fillText('POLA MATCH', padX + 2, padTop + 8);
     if (M > 0) {
       ctx.fillText('PROYEKSI ▸', divX + 3, padTop + 8);
@@ -459,8 +433,8 @@ function OverlayCandleSparkline({
   return (
     <div
       ref={containerRef}
-      className="w-full relative rounded-lg overflow-hidden shadow-lg border border-white/[0.06]"
-      style={{ height: '180px', background: '#0a0a14' }}
+      className="w-full relative rounded-2xl overflow-hidden neu-inset"
+      style={{ height: '180px', background: '#0b0e0d' }}
     >
       <canvas ref={canvasRef} className="w-full h-full block" />
     </div>
@@ -512,7 +486,7 @@ export default function PatternSearchResults({
       {/* Header section */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-outline-variant/60">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-surface-container-highest flex items-center justify-center text-primary">
+          <div className="w-9 h-9 rounded-2xl bg-primary-fixed border border-primary/25 clay-pill flex items-center justify-center text-primary">
             <Sparkles className="w-4 h-4" />
           </div>
           <div>
@@ -520,7 +494,7 @@ export default function PatternSearchResults({
               <h3 className="text-base sm:text-lg font-headline font-bold text-on-surface">
                 Hasil Pencarian Pola Real-Time
               </h3>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-tertiary-container text-tertiary-fixed border border-tertiary/20 flex items-center gap-1">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-tertiary-container text-on-tertiary-container border border-tertiary/25 clay-pill flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-tertiary animate-pulse" />
                 Masa Sekarang (Live)
               </span>
@@ -532,7 +506,7 @@ export default function PatternSearchResults({
         </div>
 
         {probePatternName && (
-          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary-container/20 border border-primary/30 text-primary text-xs font-mono font-semibold self-start sm:self-auto">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary-fixed border border-primary/25 text-primary text-xs font-mono font-semibold self-start sm:self-auto clay-pill">
             <span>✨ Pola Dikenali:</span>
             <span className="text-on-surface font-bold">{probePatternName}</span>
           </div>
@@ -540,9 +514,8 @@ export default function PatternSearchResults({
       </div>
 
       {/* Grid kartu hasil pencarian */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5">
         {results.map((item, idx) => {
-          // Robust calculation to prevent NaN%
           const rawScore = item.similarity_score ?? item.match_score ?? item.score ?? 0.75;
           const simPct = isNaN(rawScore) ? 75 : Math.min(100, Math.max(0, Math.round(rawScore * 100)));
 
@@ -565,13 +538,13 @@ export default function PatternSearchResults({
           return (
             <div
               key={`${item.symbol}-${idx}`}
-              className="bg-surface-container rounded-xl p-4 border border-outline-variant/60 shadow-md flex flex-col justify-between hover:border-primary/50 transition-all group relative overflow-hidden"
+              className="clay-card rounded-3xl p-4.5 flex flex-col justify-between transition-all hover:-translate-y-0.5 group relative overflow-hidden"
             >
               {/* Header kartu */}
               <div className="space-y-2.5">
                 <div className="flex items-start justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-md bg-surface-container-highest flex items-center justify-center text-xs font-mono font-bold text-on-surface-variant">
+                    <span className="w-7 h-7 rounded-xl neu-inset flex items-center justify-center text-xs font-mono font-bold text-primary">
                       #{idx + 1}
                     </span>
                     <div>
@@ -587,15 +560,15 @@ export default function PatternSearchResults({
                   </div>
 
                   {/* Timeframe pill */}
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-surface-container-highest text-primary border border-outline-variant">
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-primary-fixed text-primary border border-primary/25 clay-pill">
                     ⚡ {tfLabel}
                   </span>
                 </div>
 
                 {/* Pattern Classification Badge */}
-                <div className="px-2.5 py-1 rounded-md bg-primary-container/10 border border-primary/20 text-primary text-[11px] font-mono font-medium flex items-center justify-between">
+                <div className="px-3 py-1.5 rounded-2xl neu-inset text-primary text-[11px] font-mono font-medium flex items-center justify-between">
                   <span className="truncate">Formasi: {patternName}</span>
-                  <span className="text-[10px] text-tertiary shrink-0 ml-1">
+                  <span className="text-[10px] text-tertiary font-semibold shrink-0 ml-1">
                     {item.formation_status || (item.is_current ? 'Live' : 'Terkini')}
                   </span>
                 </div>
@@ -612,7 +585,7 @@ export default function PatternSearchResults({
                       </span>
                     )}
                   </div>
-                  <span className="text-[10px] font-mono text-tertiary flex items-center gap-1">
+                  <span className="text-[10px] font-mono text-tertiary font-semibold flex items-center gap-1">
                     <span className="w-1.5 h-1.5 rounded-full bg-tertiary animate-pulse" />
                     Masa Sekarang
                   </span>
@@ -621,7 +594,7 @@ export default function PatternSearchResults({
                 {/* Date range metadata & bar count */}
                 <div className="text-[10px] font-mono text-on-surface-variant flex items-center justify-between">
                   <span>Mulai: {formatMatchDate(item.start_date || item.match_date_start)}</span>
-                  <span className="px-1.5 py-0.5 rounded bg-surface-container-highest text-primary font-bold border border-outline-variant/40">
+                  <span className="px-2 py-0.5 rounded-full neu-inset text-primary font-bold">
                     {item.candle_count || (item.candles ? item.candles.length : 60)} Bar
                   </span>
                   <span>→ Hari Ini</span>
@@ -629,7 +602,7 @@ export default function PatternSearchResults({
 
                 {/* Multi-layer Candlestick + Probe Line + Projection Canvas (Clickable to Enlarge) */}
                 <div
-                  className="relative group/chart cursor-pointer rounded-lg overflow-hidden"
+                  className="relative group/chart cursor-pointer rounded-2xl overflow-hidden"
                   onClick={() => setSelectedMatchForModal(item)}
                   title="Klik untuk membuka grafik ukuran penuh dengan rincian interaktif"
                 >
@@ -642,32 +615,32 @@ export default function PatternSearchResults({
                     currentPrice={item.current_price}
                     rawPrices={item.raw_prices || []}
                   />
-                  <div className="absolute top-2 right-2 px-2 py-1 rounded bg-black/75 text-white/90 text-[10px] font-mono flex items-center gap-1 opacity-0 group-hover/chart:opacity-100 transition-opacity pointer-events-none backdrop-blur-xs border border-white/10 shadow-md">
+                  <div className="absolute top-2 right-2 px-2.5 py-1 rounded-xl neu-btn text-on-surface text-[10px] font-mono flex items-center gap-1 opacity-0 group-hover/chart:opacity-100 transition-opacity pointer-events-none">
                     <Maximize2 className="w-3 h-3 text-primary" />
                     <span>Perbesar</span>
                   </div>
                 </div>
 
                 {/* Sparkline Legend - 4 Layers */}
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-mono text-on-surface-variant px-2 py-1.5 rounded-md border border-outline-variant/30" style={{ background: 'rgba(10,10,20,0.6)' }}>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-mono text-on-surface-variant px-2.5 py-1.5 rounded-2xl neu-inset">
                   <span className="flex items-center gap-1.5">
                     <span className="inline-flex items-center gap-0.5">
-                      <span className="w-1 h-3 rounded-xs" style={{ background: '#26a69a' }} />
-                      <span className="w-1 h-2 rounded-xs" style={{ background: '#ef5350' }} />
+                      <span className="w-1 h-3 rounded-xs bg-tertiary" />
+                      <span className="w-1 h-2 rounded-xs bg-error" />
                     </span>
-                    <span className="text-[10px] text-white/70">Candlestick</span>
+                    <span className="text-[10px] text-on-surface">Candlestick</span>
                   </span>
                   <span className="flex items-center gap-1.5">
-                    <span className="w-4 h-[2px] rounded-full" style={{ background: '#FFD700', boxShadow: '0 0 4px #FFD700' }} />
-                    <span className="text-[10px]" style={{ color: '#FFD700' }}>Pola Input</span>
+                    <span className="w-4 h-[2px] rounded-full bg-primary" />
+                    <span className="text-[10px] text-primary font-semibold">Pola Input</span>
                   </span>
                   <span className="flex items-center gap-1.5">
-                    <span className="w-4 h-0 border-b-[1.5px] border-dashed" style={{ borderColor: '#e74c4c' }} />
-                    <span className="text-[10px]" style={{ color: '#e74c4c' }}>Upper Channel</span>
+                    <span className="w-4 h-0 border-b-[1.5px] border-dashed border-error" />
+                    <span className="text-[10px] text-error">Upper Channel</span>
                   </span>
                   <span className="flex items-center gap-1.5">
-                    <span className="w-4 h-0 border-b-[1.5px] border-dashed" style={{ borderColor: '#2ecc71' }} />
-                    <span className="text-[10px]" style={{ color: '#2ecc71' }}>Lower Channel</span>
+                    <span className="w-4 h-0 border-b-[1.5px] border-dashed border-tertiary" />
+                    <span className="text-[10px] text-tertiary">Lower Channel</span>
                   </span>
                 </div>
 
@@ -679,10 +652,10 @@ export default function PatternSearchResults({
                       {simPct}%
                     </span>
                   </div>
-                  <div className="w-full bg-surface-container-highest h-1.5 rounded-full overflow-hidden">
+                  <div className="w-full neu-inset h-2 rounded-full overflow-hidden p-0.5">
                     <div
                       className={`h-full rounded-full transition-all duration-500 ${
-                        simPct >= 70 ? 'bg-tertiary' : simPct >= 50 ? 'bg-primary' : 'bg-outline'
+                        simPct >= 70 ? 'bg-tertiary' : simPct >= 50 ? 'bg-primary' : 'bg-secondary'
                       }`}
                       style={{ width: `${Math.min(100, Math.max(0, simPct))}%` }}
                     />
@@ -691,7 +664,7 @@ export default function PatternSearchResults({
 
                 {/* Verdict & Probability */}
                 <div className="flex items-center justify-between pt-1">
-                  <div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono font-semibold border ${vConf.bg}`}>
+                  <div className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold border ${vConf.bg}`}>
                     <VIcon className="w-3 h-3" />
                     <span>{vConf.label}</span>
                   </div>
@@ -705,11 +678,11 @@ export default function PatternSearchResults({
               </div>
 
               {/* Action buttons: Direct Large Chart View + Deep Analysis */}
-              <div className="pt-3.5 mt-2 border-t border-outline-variant/40 grid grid-cols-2 gap-2">
+              <div className="pt-3.5 mt-3 border-t border-outline-variant/60 grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => setSelectedMatchForModal(item)}
-                  className="w-full px-2.5 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-[11px] font-mono font-semibold transition-all flex items-center justify-center gap-1.5 border border-outline-variant/60 shadow-xs cursor-pointer"
+                  className="w-full px-2.5 py-2 rounded-2xl neu-btn text-on-surface text-[11px] font-mono font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                   title="Buka tampilan grafik berukuran besar dengan candlestick & kurva pola lengkap"
                 >
                   <Maximize2 className="w-3.5 h-3.5 text-primary" />
@@ -719,7 +692,7 @@ export default function PatternSearchResults({
                 <button
                   type="button"
                   onClick={() => handleOpenAnalysis(item)}
-                  className="w-full px-2.5 py-2 rounded-lg bg-primary hover:bg-primary-container text-on-primary text-[11px] font-mono font-semibold transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                  className="w-full px-2.5 py-2 rounded-2xl clay-btn-primary text-[11px] font-mono font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                   title={`Buka analisis 3-layer dan grafik pola di timeframe ${activeTf.toUpperCase()}`}
                 >
                   <span>Analisis {activeTf.toUpperCase()}</span>
@@ -733,12 +706,12 @@ export default function PatternSearchResults({
 
       {/* 5. Pattern Detail Modal — Tampilan Grafik Penuh Sesuai Hasil Pencocokan */}
       {selectedMatchForModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md animate-fadeIn">
-          <div className="relative w-full max-w-5xl bg-surface-container rounded-2xl border border-outline-variant/80 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-md animate-fadeIn">
+          <div className="relative w-full max-w-5xl clay-card rounded-3xl overflow-hidden flex flex-col max-h-[92vh]">
             {/* Modal Header */}
-            <div className="flex items-center justify-between p-4 sm:p-5 border-b border-outline-variant/60 bg-surface-container-high">
+            <div className="flex items-center justify-between p-4 sm:p-5 border-b border-outline-variant/60 bg-surface-container-high/70">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-surface-container-highest flex items-center justify-center text-primary font-bold text-sm font-mono shadow-inner border border-outline-variant/40">
+                <div className="w-10 h-10 rounded-2xl neu-inset flex items-center justify-center text-primary font-bold text-sm font-mono">
                   {selectedMatchForModal.symbol.replace('-USD', '')}
                 </div>
                 <div>
@@ -746,7 +719,7 @@ export default function PatternSearchResults({
                     <h3 className="text-base sm:text-lg font-headline font-bold text-on-surface">
                       {selectedMatchForModal.symbol.replace('-USD', '')} — Grafik Hasil Pencocokan Pola
                     </h3>
-                    <span className="px-2 py-0.5 rounded text-xs font-mono font-semibold bg-tertiary-container text-tertiary border border-tertiary/20">
+                    <span className="px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-tertiary-container text-on-tertiary-container border border-tertiary/25 clay-pill">
                       ⚡ {(selectedMatchForModal.timeframe || '15m').toUpperCase()}
                     </span>
                   </div>
@@ -759,7 +732,7 @@ export default function PatternSearchResults({
               <button
                 type="button"
                 onClick={() => setSelectedMatchForModal(null)}
-                className="w-8 h-8 rounded-lg bg-surface-container text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest flex items-center justify-center transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-xl neu-btn text-on-surface-variant hover:text-on-surface flex items-center justify-center cursor-pointer"
                 title="Tutup (ESC)"
               >
                 <X className="w-5 h-5" />
@@ -777,9 +750,9 @@ export default function PatternSearchResults({
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 sm:p-5 border-t border-outline-variant/60 bg-surface-container-high flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="p-4 sm:p-5 border-t border-outline-variant/60 bg-surface-container-high/70 flex flex-col sm:flex-row items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono text-on-surface-variant">
-                <span>Rentang Waktu: <strong>{formatMatchDate(selectedMatchForModal.start_date)} → Hari Ini</strong></span>
+                <span>Rentang Waktu: <strong className="text-on-surface">{formatMatchDate(selectedMatchForModal.start_date)} → Hari Ini</strong></span>
                 <span>Status: <strong className="text-tertiary">{selectedMatchForModal.formation_status || 'Live'}</strong></span>
                 <span>Harga Terkini: <strong className="text-on-surface">${selectedMatchForModal.current_price}</strong></span>
               </div>
@@ -788,7 +761,7 @@ export default function PatternSearchResults({
                 <button
                   type="button"
                   onClick={() => setSelectedMatchForModal(null)}
-                  className="px-4 py-2 rounded-lg bg-surface-container hover:bg-surface-container-highest text-on-surface text-xs font-mono font-medium transition-colors border border-outline-variant/40 cursor-pointer"
+                  className="px-4 py-2 rounded-2xl neu-btn text-on-surface text-xs font-mono font-medium cursor-pointer"
                 >
                   Tutup
                 </button>
@@ -799,7 +772,7 @@ export default function PatternSearchResults({
                     setSelectedMatchForModal(null);
                     handleOpenAnalysis(it);
                   }}
-                  className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-container text-on-primary text-xs font-mono font-semibold transition-all shadow-md flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2 rounded-2xl clay-btn-primary text-xs font-mono font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
                   <span>Buka di Deep Analysis</span>
                   <ArrowRight className="w-3.5 h-3.5" />

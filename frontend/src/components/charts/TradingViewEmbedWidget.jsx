@@ -115,8 +115,8 @@ const TradingViewEmbedWidget = memo(function TradingViewEmbedWidget({ symbol = '
       save_image: false,
       calendar: false,
       support_host: 'https://www.tradingview.com',
-      backgroundColor: '#090d16',
-      gridColor: 'rgba(30, 41, 59, 0.3)',
+      backgroundColor: '#0b0e0d',
+      gridColor: 'rgba(255, 255, 255, 0.04)',
       studies: ['STD;Stochastic'],
     });
 
@@ -130,7 +130,7 @@ const TradingViewEmbedWidget = memo(function TradingViewEmbedWidget({ symbol = '
   }, [tvSymbol, tvInterval, height]);
 
   return (
-    <div className="w-full relative rounded-xl overflow-hidden border border-slate-800 bg-[#090d16] shadow-xl">
+    <div className="w-full relative rounded-2xl overflow-hidden neu-inset bg-[#0b0e0d]">
       <div ref={containerRef} className="tradingview-widget-container" style={{ height: `${height}px`, width: '100%' }} />
     </div>
   );

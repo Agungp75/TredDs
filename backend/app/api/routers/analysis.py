@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 from typing import Optional
 import asyncio
+import threading
 import time
 from app.core.config import settings
 from app.services.market_data import (
@@ -84,8 +85,10 @@ class AIQueryRequest(BaseModel):
     model: Optional[str] = None
     base_url: Optional[str] = None
     period: Optional[str] = "15m"
+    market_type: Optional[str] = "future"
 
 
+_persistence_lock = threading.RLock()
 _signal_persistence_cache: dict = {}
 
 
@@ -136,15 +139,16 @@ async def get_provider_models(req: FetchModelsRequest):
 
 @router.post("/{symbol}/ai-query")
 async def query_ai_analysis(symbol: str, req: AIQueryRequest):
+    m_type = "spot" if str(req.market_type or "future").lower().startswith("spot") else "futures"
     resolved_sym = resolve_symbol(symbol, "futures")
     eff_period = req.period or "15m"
-    df = await asyncio.to_thread(fetch_ohlcv, resolved_sym, period=eff_period)
+    df = await asyncio.to_thread(fetch_ohlcv, resolved_sym, period=eff_period, market_type=m_type)
     if df.empty or len(df) < 15:
         raise HTTPException(status_code=404, detail="Data time-series tidak ditemukan untuk simbol ini.")
 
     overview, mexc_derivatives = await asyncio.gather(
-        asyncio.to_thread(get_asset_overview, resolved_sym),
-        asyncio.to_thread(analyze_mexc_derivatives, resolved_sym, df, eff_period),
+        asyncio.to_thread(get_asset_overview, resolved_sym, m_type),
+        asyncio.to_thread(analyze_mexc_derivatives, resolved_sym, df, eff_period, m_type),
     )
     data_status = df_data_status(df, resolved_sym, eff_period)
     latest_close = float(df['Close'].iloc[-1])
@@ -263,8 +267,8 @@ async def get_deep_analysis(
         raise HTTPException(status_code=404, detail="Data time-series tidak ditemukan untuk simbol ini.")
 
     overview, mexc_derivatives = await asyncio.gather(
-        asyncio.to_thread(get_asset_overview, resolved_sym),
-        asyncio.to_thread(analyze_mexc_derivatives, resolved_sym, df, period),
+        asyncio.to_thread(get_asset_overview, resolved_sym, m_type),
+        asyncio.to_thread(analyze_mexc_derivatives, resolved_sym, df, period, m_type),
     )
     # Sinkronkan candle terakhir (berjalan) dengan harga live quote terbaru agar grafik langsung bergerak real-time!
     live_quote_price = float(overview.get("price") or 0.0)
@@ -328,8 +332,9 @@ async def get_deep_analysis(
     # 1. Stop Loss tersentuh oleh live tick (Invalidated)
     # 2. Target TP2 tercapai (Completed)
     # 3. Terjadi Reversal struktural ekstrem dengan keyakinan tinggi (|score| >= 30 berlawanan)
-    cache_key = (resolved_sym, period)
-    cached_setup = _signal_persistence_cache.get(cache_key)
+    cache_key = (resolved_sym, m_type, period)
+    with _persistence_lock:
+        cached_setup = _signal_persistence_cache.get(cache_key)
     live_high = float(df['High'].iloc[-1])
     live_low = float(df['Low'].iloc[-1])
 
@@ -419,19 +424,22 @@ async def get_deep_analysis(
         comp_signal["is_bearish"] = (trade_direction == "SHORT")
         comp_signal["signal_type"] = signal_type
 
-    # Simpan/perbarui setup aktif ke persistence cache
-    _signal_persistence_cache[cache_key] = {
-        "direction": trade_direction,
-        "signal_type": signal_type,
-        "sl": float(tp_sl.get("sl", 0.0)),
-        "tp1": float(tp_sl.get("tp1", 0.0)),
-        "tp2": float(tp_sl.get("tp2", 0.0)),
-        "entry_zone": tp_sl.get("entry_zone", {}),
-        "maker_limit_entry": float(tp_sl.get("maker_limit_entry", 0.0)),
-        "last_closed_candle_time": str(df_struct['Time'].iloc[-1]),
-        "updated_at": time.time(),
-        "phase": forecast.get("phase"),
-    }
+    # Simpan/perbarui setup aktif ke persistence cache (thread-safe & bounded)
+    with _persistence_lock:
+        if len(_signal_persistence_cache) >= 256 and cache_key not in _signal_persistence_cache:
+            _signal_persistence_cache.pop(next(iter(_signal_persistence_cache)), None)
+        _signal_persistence_cache[cache_key] = {
+            "direction": trade_direction,
+            "signal_type": signal_type,
+            "sl": float(tp_sl.get("sl", 0.0)),
+            "tp1": float(tp_sl.get("tp1", 0.0)),
+            "tp2": float(tp_sl.get("tp2", 0.0)),
+            "entry_zone": tp_sl.get("entry_zone", {}),
+            "maker_limit_entry": float(tp_sl.get("maker_limit_entry", 0.0)),
+            "last_closed_candle_time": str(df_struct['Time'].iloc[-1]),
+            "updated_at": time.time(),
+            "phase": forecast.get("phase"),
+        }
 
     # Circuit Breaker Enforcement: Jika data stale atau BTC Gate memblokir sinyal
     if not data_status.get("is_tradable", True):

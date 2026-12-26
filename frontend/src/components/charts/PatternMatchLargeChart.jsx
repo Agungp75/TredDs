@@ -125,11 +125,11 @@ export default function PatternMatchLargeChart({
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Dark sleek background
+    // Dark Matte Obsidian gradient background
     const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-    bgGrad.addColorStop(0, '#0e0e1c');
-    bgGrad.addColorStop(0.5, '#0a0a14');
-    bgGrad.addColorStop(1, '#05050d');
+    bgGrad.addColorStop(0, '#0e1311');
+    bgGrad.addColorStop(0.5, '#0b0e0d');
+    bgGrad.addColorStop(1, '#070908');
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
@@ -140,7 +140,7 @@ export default function PatternMatchLargeChart({
     const stepX = innerW / totalSlots;
 
     // 1. Grid & Price Axis
-    ctx.lineWidth = 0.5;
+    ctx.lineWidth = 0.6;
     ctx.font = '10px monospace';
     ctx.textAlign = 'left';
 
@@ -150,14 +150,14 @@ export default function PatternMatchLargeChart({
       const y = toY(pVal);
 
       // Horizontal grid
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
       ctx.beginPath();
       ctx.moveTo(padLeft, y);
       ctx.lineTo(padLeft + innerW, y);
       ctx.stroke();
 
       // Right axis label
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.fillStyle = '#95a09a';
       ctx.fillText(formatPrice(pVal), padLeft + innerW + 6, y + 3.5);
     }
 
@@ -166,14 +166,14 @@ export default function PatternMatchLargeChart({
     ctx.textAlign = 'center';
     for (let i = 0; i < N; i += timeTickInterval) {
       const cx = padLeft + (i + 0.5) * stepX;
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.035)';
       ctx.beginPath();
       ctx.moveTo(cx, padTop);
       ctx.lineTo(cx, padTop + innerH);
       ctx.stroke();
 
       if (candData[i].time) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.30)';
+        ctx.fillStyle = '#76807b';
         ctx.fillText(formatTime(candData[i].time), cx, padTop + innerH + 16);
       }
     }
@@ -193,7 +193,7 @@ export default function PatternMatchLargeChart({
 
       // Corridor fill
       ctx.save();
-      ctx.globalAlpha = 0.035;
+      ctx.globalAlpha = 0.08;
       ctx.beginPath();
       for (let i = 0; i < N; i++) {
         const cx = padLeft + (i + 0.5) * stepX;
@@ -207,17 +207,15 @@ export default function PatternMatchLargeChart({
         ctx.lineTo(cx, ly);
       }
       ctx.closePath();
-      ctx.fillStyle = '#6366f1';
+      ctx.fillStyle = '#bafa1e';
       ctx.fill();
       ctx.restore();
 
-      // Upper red dashed line
+      // Upper coral dashed line
       ctx.save();
       ctx.setLineDash([6, 4]);
-      ctx.strokeStyle = '#e74c4c';
+      ctx.strokeStyle = '#f05a66';
       ctx.lineWidth = 1.6;
-      ctx.shadowColor = 'rgba(231, 76, 76, 0.4)';
-      ctx.shadowBlur = 4;
       ctx.beginPath();
       for (let i = 0; i < N; i++) {
         const cx = padLeft + (i + 0.5) * stepX;
@@ -228,13 +226,11 @@ export default function PatternMatchLargeChart({
       ctx.stroke();
       ctx.restore();
 
-      // Lower green dashed line
+      // Lower mint-emerald dashed line
       ctx.save();
       ctx.setLineDash([6, 4]);
-      ctx.strokeStyle = '#2ecc71';
+      ctx.strokeStyle = '#4ade80';
       ctx.lineWidth = 1.6;
-      ctx.shadowColor = 'rgba(46, 204, 113, 0.4)';
-      ctx.shadowBlur = 4;
       ctx.beginPath();
       for (let i = 0; i < N; i++) {
         const cx = padLeft + (i + 0.5) * stepX;
@@ -258,8 +254,8 @@ export default function PatternMatchLargeChart({
       const yLow = toY(c.low);
       const isBull = c.close >= c.open;
 
-      const bodyColor = isBull ? '#26a69a' : '#ef5350';
-      const wickColor = isBull ? 'rgba(38, 166, 154, 0.95)' : 'rgba(239, 83, 80, 0.95)';
+      const bodyColor = isBull ? '#4ade80' : '#f05a66';
+      const wickColor = isBull ? 'rgba(74, 222, 128, 0.95)' : 'rgba(240, 90, 102, 0.95)';
 
       // Wick
       ctx.beginPath();
@@ -276,19 +272,18 @@ export default function PatternMatchLargeChart({
       ctx.fillRect(cx - candleW / 2, bodyTop, candleW, bodyH);
 
       // Body border
-      ctx.strokeStyle = isBull ? 'rgba(38, 166, 154, 0.8)' : 'rgba(239, 83, 80, 0.8)';
+      ctx.strokeStyle = isBull ? 'rgba(74, 222, 128, 0.8)' : 'rgba(240, 90, 102, 0.8)';
       ctx.lineWidth = 0.6;
       ctx.strokeRect(cx - candleW / 2, bodyTop, candleW, bodyH);
     });
 
-    // 4. Yellow Drawn Pattern Overlay
+    // 4. Signature Acid-Lime Drawn Pattern Overlay
     if (showPatternLine && activeProbe.length > 1) {
       ctx.save();
-      // Outer neon yellow glow
-      ctx.strokeStyle = '#FFD700';
-      ctx.lineWidth = 3.2;
-      ctx.shadowColor = 'rgba(255, 215, 0, 0.85)';
-      ctx.shadowBlur = 10;
+      ctx.strokeStyle = '#bafa1e';
+      ctx.lineWidth = 3.0;
+      ctx.shadowColor = 'rgba(186, 250, 30, 0.45)';
+      ctx.shadowBlur = 8;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -302,19 +297,6 @@ export default function PatternMatchLargeChart({
         else ctx.lineTo(px, py);
       });
       ctx.stroke();
-
-      // Secondary brighter glow pass
-      ctx.shadowBlur = 0;
-      ctx.strokeStyle = 'rgba(255, 235, 59, 0.4)';
-      ctx.lineWidth = 6.0;
-      ctx.stroke();
-
-      // Core crisp line
-      ctx.strokeStyle = '#FFF59D';
-      ctx.lineWidth = 2.0;
-      ctx.shadowColor = 'rgba(255, 215, 0, 0.9)';
-      ctx.shadowBlur = 4;
-      ctx.stroke();
       ctx.restore();
     }
 
@@ -322,7 +304,7 @@ export default function PatternMatchLargeChart({
     if (M > 0) {
       const divX = padLeft + N * stepX;
       ctx.save();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+      ctx.strokeStyle = 'rgba(149, 160, 154, 0.28)';
       ctx.setLineDash([3, 4]);
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -334,7 +316,7 @@ export default function PatternMatchLargeChart({
       // Label
       ctx.save();
       ctx.font = '9px monospace';
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+      ctx.fillStyle = '#95a09a';
       ctx.textAlign = 'left';
       ctx.fillText('PROYEKSI LANJUTAN ▸', divX + 6, padTop + 14);
       ctx.restore();
@@ -344,13 +326,13 @@ export default function PatternMatchLargeChart({
       const startY = toY(lastClose);
       const endPrice = projPrices[projPrices.length - 1];
       const isBullFwd = endPrice >= lastClose;
-      const fwdColor = isBullFwd ? '#2ecc71' : '#e74c4c';
+      const fwdColor = isBullFwd ? '#4ade80' : '#f05a66';
 
       // Gradient fill below
       ctx.save();
       const fwdGrad = ctx.createLinearGradient(startX, padTop, padLeft + (N + M - 0.5) * stepX, padTop + innerH);
-      fwdGrad.addColorStop(0, isBullFwd ? 'rgba(46, 204, 113, 0.12)' : 'rgba(231, 76, 76, 0.12)');
-      fwdGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      fwdGrad.addColorStop(0, isBullFwd ? 'rgba(74, 222, 128, 0.16)' : 'rgba(240, 90, 102, 0.16)');
+      fwdGrad.addColorStop(1, 'rgba(11, 14, 13, 0)');
       ctx.fillStyle = fwdGrad;
       ctx.beginPath();
       ctx.moveTo(startX, startY);
@@ -368,8 +350,6 @@ export default function PatternMatchLargeChart({
       ctx.setLineDash([6, 5]);
       ctx.strokeStyle = fwdColor;
       ctx.lineWidth = 2.2;
-      ctx.shadowColor = fwdColor;
-      ctx.shadowBlur = 6;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -393,8 +373,6 @@ export default function PatternMatchLargeChart({
       ctx.beginPath();
       ctx.arc(endX, endY, 3, 0, Math.PI * 2);
       ctx.fillStyle = fwdColor;
-      ctx.shadowColor = fwdColor;
-      ctx.shadowBlur = 8;
       ctx.fill();
       ctx.restore();
 
@@ -402,9 +380,7 @@ export default function PatternMatchLargeChart({
       ctx.save();
       ctx.beginPath();
       ctx.arc(startX, startY, 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffffff';
-      ctx.shadowColor = '#ffffff';
-      ctx.shadowBlur = 6;
+      ctx.fillStyle = '#38bdf8';
       ctx.fill();
       ctx.restore();
     }
@@ -412,7 +388,7 @@ export default function PatternMatchLargeChart({
     // Top Label
     ctx.save();
     ctx.font = '9px monospace';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+    ctx.fillStyle = '#95a09a';
     ctx.textAlign = 'left';
     ctx.fillText('POLA MATCH TERKONFIRMASI', padLeft + 6, padTop + 14);
     ctx.restore();
@@ -425,7 +401,7 @@ export default function PatternMatchLargeChart({
       // Vertical crosshair
       ctx.save();
       ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+      ctx.strokeStyle = 'rgba(149, 160, 154, 0.42)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(hX, padTop);
@@ -443,9 +419,7 @@ export default function PatternMatchLargeChart({
       ctx.save();
       ctx.beginPath();
       ctx.arc(hX, hY, 4, 0, Math.PI * 2);
-      ctx.fillStyle = '#FFD700';
-      ctx.shadowColor = '#FFD700';
-      ctx.shadowBlur = 8;
+      ctx.fillStyle = '#bafa1e';
       ctx.fill();
       ctx.restore();
     }
@@ -512,7 +486,7 @@ export default function PatternMatchLargeChart({
   return (
     <div className={`space-y-3 font-body ${className}`}>
       {/* 1. Header Toolbar & Real-Time Hover Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 rounded-lg bg-surface-container-high border border-outline-variant/50 text-xs font-mono">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl neu-inset text-xs font-mono">
         {hoverData ? (
           <div className="flex flex-wrap items-center gap-3">
             {hoverData.isProjection ? (
@@ -547,26 +521,26 @@ export default function PatternMatchLargeChart({
 
         {/* Layer Toggles */}
         {showControls && (
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={() => setShowPatternLine(!showPatternLine)}
-              className={`px-2 py-1 rounded text-[11px] transition-colors flex items-center gap-1 ${
+              className={`px-2.5 py-1 rounded-xl text-[11px] transition-all flex items-center gap-1 cursor-pointer ${
                 showPatternLine
-                  ? 'bg-yellow-500/20 text-yellow-400 border border-yellow-500/40'
-                  : 'bg-surface-container text-on-surface-variant hover:text-on-surface border border-outline-variant/30'
+                  ? 'bg-primary-fixed text-primary border border-primary/25 clay-pill font-semibold'
+                  : 'neu-btn text-on-surface-variant'
               }`}
               title="Tampilkan / Sembunyikan Pola Input Gambaran Anda"
             >
-              <span className="w-2 h-2 rounded-full bg-yellow-400" />
+              <span className="w-2 h-2 rounded-full bg-primary" />
               <span>Garis Pola</span>
             </button>
 
             <button
               onClick={() => setShowChannels(!showChannels)}
-              className={`px-2 py-1 rounded text-[11px] transition-colors flex items-center gap-1 ${
+              className={`px-2.5 py-1 rounded-xl text-[11px] transition-all flex items-center gap-1 cursor-pointer ${
                 showChannels
-                  ? 'bg-primary-container/20 text-primary border border-primary/40'
-                  : 'bg-surface-container text-on-surface-variant hover:text-on-surface border border-outline-variant/30'
+                  ? 'bg-[#122026] text-[#7dd3fc] border border-[#38bdf8]/25 clay-pill font-semibold'
+                  : 'neu-btn text-on-surface-variant'
               }`}
               title="Tampilkan / Sembunyikan Channel Atas & Bawah"
             >
@@ -577,10 +551,10 @@ export default function PatternMatchLargeChart({
             {projPrices.length > 0 && (
               <button
                 onClick={() => setShowProjection(!showProjection)}
-                className={`px-2 py-1 rounded text-[11px] transition-colors flex items-center gap-1 ${
+                className={`px-2.5 py-1 rounded-xl text-[11px] transition-all flex items-center gap-1 cursor-pointer ${
                   showProjection
-                    ? 'bg-tertiary-container/30 text-tertiary border border-tertiary/40'
-                    : 'bg-surface-container text-on-surface-variant hover:text-on-surface border border-outline-variant/30'
+                    ? 'bg-tertiary-container text-on-tertiary-container border border-tertiary/25 clay-pill font-semibold'
+                    : 'neu-btn text-on-surface-variant'
                 }`}
                 title="Tampilkan / Sembunyikan Proyeksi Masa Depan"
               >
@@ -595,8 +569,8 @@ export default function PatternMatchLargeChart({
       {/* 2. Interactive Canvas Container */}
       <div
         ref={containerRef}
-        className="w-full relative rounded-xl overflow-hidden shadow-2xl border border-white/[0.08] cursor-crosshair select-none"
-        style={{ height: `${height}px`, background: '#0a0a14' }}
+        className="w-full relative rounded-2xl overflow-hidden neu-inset cursor-crosshair select-none"
+        style={{ height: `${height}px`, background: '#0b0e0d' }}
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
       >
@@ -604,35 +578,35 @@ export default function PatternMatchLargeChart({
       </div>
 
       {/* 3. Legend & Action Summary Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 rounded-lg bg-surface-container-lowest border border-outline-variant/40 text-[11px] font-mono text-on-surface-variant">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl neu-inset text-[11px] font-mono text-on-surface-variant">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span className="flex items-center gap-1.5">
             <span className="inline-flex items-center gap-0.5">
-              <span className="w-1.5 h-3 rounded-xs" style={{ background: '#26a69a' }} />
-              <span className="w-1.5 h-2 rounded-xs" style={{ background: '#ef5350' }} />
+              <span className="w-1.5 h-3 rounded-xs bg-tertiary" />
+              <span className="w-1.5 h-2 rounded-xs bg-error" />
             </span>
-            <span className="text-white/80">Lilin Pasar ({N} Bar)</span>
+            <span className="text-on-surface font-medium">Lilin Pasar ({N} Bar)</span>
           </span>
 
           <span className="flex items-center gap-1.5">
-            <span className="w-4 h-[2.5px] rounded-full" style={{ background: '#FFD700', boxShadow: '0 0 6px #FFD700' }} />
-            <span style={{ color: '#FFD700' }}>Pola Input Gambar Anda</span>
+            <span className="w-4 h-[2.5px] rounded-full bg-primary" />
+            <span className="text-primary font-semibold">Pola Input Gambar Anda</span>
           </span>
 
           <span className="flex items-center gap-1.5">
-            <span className="w-4 h-0 border-b-[2px] border-dashed" style={{ borderColor: '#e74c4c' }} />
-            <span style={{ color: '#e74c4c' }}>Batas Atas (Resistance)</span>
+            <span className="w-4 h-0 border-b-[2px] border-dashed border-error" />
+            <span className="text-error">Batas Atas (Resistance)</span>
           </span>
 
           <span className="flex items-center gap-1.5">
-            <span className="w-4 h-0 border-b-[2px] border-dashed" style={{ borderColor: '#2ecc71' }} />
-            <span style={{ color: '#2ecc71' }}>Batas Bawah (Support)</span>
+            <span className="w-4 h-0 border-b-[2px] border-dashed border-tertiary" />
+            <span className="text-tertiary">Batas Bawah (Support)</span>
           </span>
 
           {M > 0 && (
             <span className="flex items-center gap-1.5">
               <span className="w-4 h-0 border-b-[2px] border-dashed border-tertiary" />
-              <span className="text-tertiary">Proyeksi {M} Bar</span>
+              <span className="text-tertiary font-semibold">Proyeksi {M} Bar</span>
             </span>
           )}
         </div>

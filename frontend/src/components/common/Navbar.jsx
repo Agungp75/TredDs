@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Search, Home } from 'lucide-react';
 import { useMarket } from '../../context/MarketContext';
 import { useAI } from '../../context/AIContext';
 import { formatCurrency, formatPercent } from '../../utils/formatters';
@@ -14,16 +15,26 @@ export default function Navbar() {
   const [searchQuery, setSearchQuery] = useState('');
 
   const isSpot = marketType === 'spot';
+  const isHomeActive = location.pathname === '/';
 
   const marketModes = [
     { id: 'spot', label: 'Spot' },
     { id: 'future', label: 'Future' },
   ];
 
+  const handleSelectMarket = (modeId) => {
+    setMarketType(modeId);
+    if (isHomeActive) {
+      navigate('/screener');
+    }
+  };
+
   const navLinks = [
-    { path: '/', label: 'MEXC Opportunity Screener' },
-    { path: '/crypto', label: 'Pattern Search & Market Explorer' },
-    { path: '/analysis/BTC_USDT', label: '3-Layer Quant & Derivatives Terminal', matchPrefix: '/analysis' },
+    { path: '/screener', label: 'Opportunity Screener' },
+    { path: '/crypto', label: 'Market & Draw Explorer' },
+    { path: '/analysis/BTC_USDT', label: 'Quant Terminal', matchPrefix: '/analysis' },
+    { path: '/spot-scanner', label: 'Spot Drawdown 50–90%' },
+    { path: '/chart-image-search', label: 'Visual Chart Search' },
   ];
 
   const ribbonTickers = [
@@ -52,9 +63,9 @@ export default function Navbar() {
   };
 
   return (
-    <header className="fixed top-0 w-full z-50 bg-surface/90 backdrop-blur-xl border-b border-outline-variant/60 font-body">
+    <header className="fixed top-0 w-full z-50 bg-[#0b0e0d]/90 backdrop-blur-xl border-b border-white/[0.08] font-body shadow-[0_10px_30px_rgba(0,0,0,0.65)]">
       {/* 1. Live Continuous MEXC USDT-M Marquee Ticker Tape */}
-      <div className="w-full h-8 bg-surface-container-lowest border-b border-outline-variant/40 overflow-hidden flex items-center select-none">
+      <div className="w-full h-8 bg-[#070908] border-b border-white/[0.06] overflow-hidden flex items-center select-none">
         <div className="animate-marquee flex items-center gap-8 text-[11px] font-mono tracking-tight text-on-surface-variant">
           {[1, 2].map((loopIdx) => (
             <div key={loopIdx} className="flex items-center gap-8">
@@ -68,17 +79,17 @@ export default function Navbar() {
                   <Link
                     key={`marq-${loopIdx}-${t.sym}`}
                     to={`/analysis/${encodeURIComponent(t.sym)}`}
-                    className="flex items-center gap-1.5 hover:text-on-surface transition-colors"
+                    className="flex items-center gap-1.5 hover:text-primary transition-colors"
                   >
                     <span className="text-on-surface font-semibold">{t.label}</span>
                     <span>{price}</span>
-                    <span className={`font-medium ${isPos ? 'text-tertiary' : 'text-error'}`}>
+                    <span className={`font-semibold ${isPos ? 'text-tertiary' : 'text-error'}`}>
                       {formatPercent(change)}
                     </span>
                     {!isSpot && funding && (
-                      <span className="text-[10px] text-cyan-400/80">F:{funding}</span>
+                      <span className="text-[10px] text-primary/80">F:{funding}</span>
                     )}
-                    <span className="text-outline mx-1">|</span>
+                    <span className="text-outline mx-1">•</span>
                   </Link>
                 );
               })}
@@ -87,58 +98,87 @@ export default function Navbar() {
         </div>
       </div>
 
-      {/* 2. Main Navigation Bar (Logo + Spot/Future Selector + Controls) */}
-      <div className="h-14 max-w-[1720px] mx-auto px-6 xl:px-10 flex items-center justify-between gap-6 border-b border-outline-variant/40">
-        <div className="flex items-center gap-6">
-          <Link to="/" className="flex items-center gap-3 group">
+      {/* 2. Main Navigation Bar (Left Logo | Center 3 Buttons: Home, Spot, Future | Right Controls) */}
+      <div className="h-15 max-w-[1720px] mx-auto px-4 sm:px-6 xl:px-10 flex items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr] gap-4 border-b border-white/[0.06]">
+        {/* Left: Brand Logo */}
+        <div className="flex items-center gap-3">
+          <Link to="/" className="flex items-center gap-2.5 group shrink-0">
             <AtredLogo size={32} className="h-8 w-auto object-contain transition-transform group-hover:scale-105" />
             <div className="flex items-center gap-2">
-              <span className="text-lg font-headline font-bold tracking-tight text-on-surface">
-                ATRED
+              <span className="text-lg font-headline font-extrabold tracking-tight text-on-surface">
+                ATRED<span className="text-primary">.</span>
               </span>
-              <span className="px-2 py-0.5 text-[10px] font-mono font-semibold tracking-wider uppercase rounded bg-cyan-500/15 text-cyan-400 border border-cyan-500/30">
+              <span className="hidden xl:inline-flex px-2 py-0.5 text-[10px] font-mono font-semibold tracking-wider uppercase rounded-md bg-primary-fixed text-primary border border-primary/25">
                 MEXC QUANT v3.0
               </span>
             </div>
           </Link>
-
-          {/* Tombol Pilihan Spot / Future */}
-          <div className="flex items-center gap-2" role="group" aria-label="Pilih Mode Pasar Spot atau Future">
-            {marketModes.map((mode) => {
-              const isModeActive = marketType === mode.id;
-              return (
-                <button
-                  key={mode.id}
-                  type="button"
-                  onClick={() => setMarketType(mode.id)}
-                  className={`px-4 py-1.5 rounded-[6px] text-sm font-semibold border transition-all duration-150 flex items-center gap-2 cursor-pointer ${
-                    isModeActive
-                      ? 'border-[#0d6efd] text-[#3b82f6] bg-[#0d6efd]/10 shadow-sm'
-                      : 'border-[#6c757d]/80 text-[#9ca3af] bg-transparent hover:border-[#adb5bd] hover:text-white hover:bg-white/5'
-                  }`}
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      isModeActive ? 'bg-[#3b82f6] animate-pulse' : 'bg-[#6c757d]/60'
-                    }`}
-                  />
-                  <span>{mode.label}</span>
-                </button>
-              );
-            })}
-          </div>
         </div>
 
-        {/* Status Telemetry & Controls */}
-        <div className="flex items-center gap-3">
+        {/* Center Top: 3 Tombol (Home | Spot | Future) */}
+        <div
+          className="flex items-center justify-center gap-1 p-1 rounded-xl neu-inset shrink-0"
+          role="group"
+          aria-label="Navigasi Utama Home, Spot, dan Future"
+        >
+          {/* Tombol 1: Home */}
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className={`px-3.5 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all duration-200 flex items-center gap-1.5 cursor-pointer ${
+              isHomeActive
+                ? 'clay-btn-primary text-[#090c08] font-bold'
+                : 'text-on-surface-variant hover:text-on-surface border border-transparent'
+            }`}
+          >
+            <Home className="w-3.5 h-3.5" />
+            <span>Home</span>
+          </button>
+
+          <span className="w-px h-4 bg-white/10 mx-0.5" aria-hidden="true" />
+
+          {/* Tombol 2 & 3: Spot & Future */}
+          {marketModes.map((mode) => {
+            const isModeSelected = marketType === mode.id;
+            const isModeHighlighted = !isHomeActive && isModeSelected;
+            return (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => handleSelectMarket(mode.id)}
+                className={`px-3.5 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all duration-200 flex items-center gap-1.5 cursor-pointer ${
+                  isModeHighlighted
+                    ? 'clay-btn-primary text-[#090c08] font-bold'
+                    : isModeSelected
+                    ? 'bg-[#19201c] text-primary border border-primary/25'
+                    : 'text-on-surface-variant hover:text-on-surface border border-transparent'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    isModeHighlighted
+                      ? 'bg-[#090c08] animate-pulse'
+                      : isModeSelected
+                      ? 'bg-primary'
+                      : 'bg-secondary/60'
+                  }`}
+                />
+                <span>{mode.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Right: Status Telemetry & Controls */}
+        <div className="flex items-center justify-end gap-2.5">
           {/* MEXC WebSocket Edge & 0% Maker Fee Badge */}
-          <div className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded bg-surface-container border border-outline-variant/60 text-[11px] font-mono">
+          <div className="hidden 2xl:flex items-center gap-2 px-2.5 py-1.5 rounded-lg neu-inset text-[11px] font-mono shrink-0">
             <span
               className={`h-2 w-2 rounded-full ${
-                wsConnected ? 'bg-tertiary animate-pulse' : 'bg-amber-400'
+                wsConnected ? 'bg-primary animate-pulse' : 'bg-[#e6b34b]'
               }`}
             ></span>
-            <span className="text-tertiary font-semibold uppercase tracking-wider">
+            <span className="text-primary font-semibold uppercase tracking-wider">
               {wsConnected
                 ? isSpot
                   ? 'MEXC SPOT • 0% MAKER'
@@ -148,16 +188,14 @@ export default function Navbar() {
           </div>
 
           {/* Quick Search */}
-          <form onSubmit={handleSearchSubmit} className="relative hidden sm:flex items-center">
-            <span className="material-symbols-outlined absolute left-2.5 text-[18px] text-on-surface-variant pointer-events-none">
-              search
-            </span>
+          <form onSubmit={handleSearchSubmit} className="relative hidden md:flex items-center">
+            <Search className="w-3.5 h-3.5 text-on-surface-variant absolute left-3 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="⌘K Cari koin MEXC (mis. SOL, PEPE, SUI)..."
-              className="w-48 lg:w-60 pl-8 pr-3 py-1.5 text-xs font-mono rounded-lg bg-surface-container text-on-surface border border-outline-variant focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-secondary transition-all"
+              placeholder="⌘K Cari koin..."
+              className="w-40 xl:w-52 pl-8 pr-3 py-1.5 text-xs font-mono rounded-lg neu-inset text-on-surface focus:outline-none focus:border-primary/60 placeholder:text-secondary transition-all"
             />
           </form>
 
@@ -165,41 +203,41 @@ export default function Navbar() {
           <button
             type="button"
             onClick={openSettings}
-            className={`px-2.5 py-1.5 rounded-lg border text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 ${
               isConfigured
-                ? 'bg-tertiary-container/25 border-tertiary/40 text-tertiary hover:bg-tertiary-container/40'
-                : 'bg-surface-container border-outline-variant/60 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high'
+                ? 'bg-primary-fixed text-primary border border-primary/35 hover:bg-primary/20 transition-all'
+                : 'neu-btn text-on-surface-variant hover:text-on-surface'
             }`}
             title="Konfigurasi AI Provider & API Key (Gemini, OpenAI, DeepSeek, Groq)"
           >
-            <span className="material-symbols-outlined text-[17px] text-primary">auto_awesome</span>
-            <span className="hidden md:inline">
+            <span className="material-symbols-outlined text-[16px] text-primary">auto_awesome</span>
+            <span className="hidden xl:inline">
               {isConfigured ? aiConfig.provider.toUpperCase() : 'AI Setup'}
             </span>
           </button>
 
           {/* Quick Notifications Dropdown */}
-          <div className="relative">
+          <div className="relative shrink-0">
             <button
               type="button"
               onClick={() => setNotifOpen((prev) => !prev)}
               aria-label="Notifications"
-              className="relative p-2 rounded-lg bg-surface-container border border-outline-variant/60 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
+              className="relative p-2 rounded-lg neu-btn text-on-surface-variant hover:text-on-surface cursor-pointer"
             >
-              <span className="material-symbols-outlined text-[20px]">notifications</span>
+              <span className="material-symbols-outlined text-[18px]">notifications</span>
               {alerts.length > 0 && (
                 <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-primary animate-pulse"></span>
               )}
             </button>
 
             {notifOpen && (
-              <div className="absolute right-0 mt-2 w-80 rounded-xl bg-surface-container-high border border-outline-variant/80 shadow-2xl p-3 z-50 font-mono text-xs space-y-2">
-                <div className="flex items-center justify-between border-b border-outline-variant/40 pb-2">
+              <div className="absolute right-0 mt-3 w-80 rounded-2xl clay-card p-3.5 z-50 font-mono text-xs space-y-2.5">
+                <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
                   <span className="font-bold text-on-surface">MEXC Volatility & Squeeze Alerts</span>
                   <button
                     type="button"
                     onClick={() => setNotifOpen(false)}
-                    className="text-on-surface-variant hover:text-on-surface text-[11px]"
+                    className="text-on-surface-variant hover:text-primary text-[11px] cursor-pointer"
                   >
                     Tutup
                   </button>
@@ -209,17 +247,17 @@ export default function Navbar() {
                     Belum ada lonjakan volatilitas ekstrem (&ge; 4% 24h) pada sesi ini.
                   </div>
                 ) : (
-                  <div className="max-h-60 overflow-y-auto space-y-1.5">
+                  <div className="max-h-60 overflow-y-auto space-y-2">
                     {alerts.map((al, i) => (
                       <Link
                         key={i}
                         to={`/analysis/${encodeURIComponent(al.symbol)}`}
                         onClick={() => setNotifOpen(false)}
-                        className="block p-2 rounded-lg bg-surface-container hover:bg-surface-bright border border-outline-variant/40 transition-colors"
+                        className="block p-2.5 rounded-xl neu-btn transition-all"
                       >
                         <div className="flex items-center justify-between text-[11px]">
                           <strong className="text-primary">{al.symbol}</strong>
-                          <span className="text-tertiary">Score {al.score}</span>
+                          <span className="text-tertiary font-semibold">Score {al.score}</span>
                         </div>
                         <div className="text-[11px] text-on-surface mt-0.5">{al.message}</div>
                       </Link>
@@ -232,18 +270,19 @@ export default function Navbar() {
 
           <Link
             to="/analysis/BTC_USDT"
-            className="w-8 h-8 rounded-full bg-primary hover:bg-primary-container text-on-primary flex items-center justify-center transition-colors shadow-sm"
+            className="px-3 py-1.5 rounded-lg clay-btn-primary text-xs font-mono flex items-center gap-1.5 shrink-0"
             title="Terminal Kuantitatif BTC_USDT"
           >
-            <span className="material-symbols-outlined text-[18px]">candlestick_chart</span>
+            <span className="material-symbols-outlined text-[16px]">candlestick_chart</span>
+            <span className="hidden sm:inline">Terminal</span>
           </Link>
         </div>
       </div>
 
-      {/* 3. Sub-Navigation Bar (Menu Halaman di Bawah Tombol Spot / Future) */}
-      <div className="w-full bg-surface-container-lowest/90 backdrop-blur-md">
-        <div className="max-w-[1720px] mx-auto px-6 xl:px-10 py-2 flex items-center justify-between gap-4 overflow-x-auto">
-          <nav className="flex items-center gap-2.5">
+      {/* 3. Sub-Navigation Bar */}
+      <div className="w-full bg-[#0a0d0c]/90 backdrop-blur-md">
+        <div className="max-w-[1720px] mx-auto px-4 sm:px-6 xl:px-10 py-2 flex items-center justify-between gap-3 overflow-x-auto no-scrollbar">
+          <nav className="flex items-center gap-2 shrink-0">
             {navLinks.map((link) => {
               const isActive = link.matchPrefix
                 ? location.pathname.startsWith(link.matchPrefix)
@@ -252,10 +291,10 @@ export default function Navbar() {
                 <Link
                   key={link.path}
                   to={link.path}
-                  className={`px-3.5 py-1.5 rounded-[6px] text-xs sm:text-sm font-medium bg-transparent border transition-all duration-150 flex items-center whitespace-nowrap ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 flex items-center whitespace-nowrap ${
                     isActive
-                      ? 'border-[#0d6efd] text-[#3b82f6] bg-[#0d6efd]/10 hover:bg-[#0d6efd]/15'
-                      : 'border-[#6c757d]/80 text-[#9ca3af] hover:border-[#adb5bd] hover:text-white hover:bg-white/5'
+                      ? 'clay-btn-primary text-[#090c08] font-bold'
+                      : 'text-on-surface-variant hover:text-on-surface hover:bg-white/[0.04] border border-transparent hover:border-white/[0.08]'
                   }`}
                 >
                   {link.label}
@@ -264,16 +303,16 @@ export default function Navbar() {
             })}
           </nav>
 
-          <div className="hidden lg:flex items-center gap-2 text-[11px] font-mono text-on-surface-variant shrink-0">
-            <span>Active Feed:</span>
+          <div className="hidden 2xl:flex items-center gap-2 text-[11px] font-mono text-on-surface-variant shrink-0">
+            <span>Feed:</span>
             <span
-              className={`px-2 py-0.5 rounded font-semibold uppercase ${
+              className={`px-2.5 py-0.5 rounded-md font-semibold uppercase border ${
                 isSpot
-                  ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                  : 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30'
+                  ? 'bg-tertiary-container text-tertiary border-tertiary/30'
+                  : 'bg-primary-fixed text-primary border-primary/30'
               }`}
             >
-              {isSpot ? 'MEXC SPOT (USDT)' : 'MEXC FUTURE (USDT-M PERP)'}
+              {isSpot ? 'MEXC SPOT (USDT)' : 'MEXC FUTURE (USDT-M)'}
             </span>
           </div>
         </div>

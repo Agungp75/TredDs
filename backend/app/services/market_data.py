@@ -1,13 +1,18 @@
+import threading
 import time
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 import httpx
 import numpy as np
 import pandas as pd
 from app.core.config import settings
 
-# In-memory caches
+# Thread-safe in-memory caches with bounded size
+_cache_lock = threading.RLock()
+_MAX_OHLCV_CACHE_ITEMS = 256
+_MAX_QUOTE_CACHE_ITEMS = 512
+
 _ohlcv_cache: dict[str, tuple[pd.DataFrame, float]] = {}
 _quote_cache: dict[str, tuple[dict, float]] = {}
 _last_good_quote: dict[str, tuple[dict, float]] = {}
@@ -15,6 +20,13 @@ _all_tickers_cache: tuple[list[dict], float] = ([], 0.0)
 
 # Adaptive ISP DNS-block circuit state so blocked domains don't stall requests
 _mexc_direct_unreachable_until: float = 0.0
+
+
+def _bounded_set(cache: dict, key: str, value: tuple, max_items: int) -> None:
+    if len(cache) >= max_items and key not in cache:
+        oldest_key = next(iter(cache))
+        cache.pop(oldest_key, None)
+    cache[key] = value
 
 _QUOTE_TTL = 1.0
 _ALL_TICKERS_TTL = 3.0
@@ -146,12 +158,14 @@ def get_base_token(symbol: str) -> str:
 def price_decimals(price: float) -> int:
     p = abs(float(price or 0))
     if p == 0:
-        return 2
-    if p < 0.001:
-        return 7
-    if p < 0.1:
+        return 4
+    if p < 0.0001:
+        return 8
+    if p < 0.01:
+        return 6
+    if p < 1.0:
         return 5
-    if p < 10:
+    if p < 10.0:
         return 4
     return 2
 
@@ -288,21 +302,18 @@ def _fetch_mirror_24hr_tickers() -> list[dict]:
                     chg_pct = float(item.get("priceChangePercent") or 0.0)
                     high_p = float(item.get("highPrice") or last_p)
                     low_p = float(item.get("lowPrice") or last_p)
-                    vwap = float(item.get("weightedAvgPrice") or mid_p)
 
-                    # Estimasi metrik derivatif mikrostruktur dari deviasi VWAP & tekanan order
-                    vwap_dev = (last_p - vwap) / vwap if vwap > 0 else 0.0
-                    est_funding = round(float(np.clip(vwap_dev * 0.015, -0.0015, 0.0015)), 6)
-                    fair_p = round(float(0.7 * mid_p + 0.3 * vwap), price_decimals(last_p))
-
+                    # Spot mirror tidak menyediakan fundingRate, fairPrice kontrak, atau Open Interest riil.
+                    # Jangan mengarang angka derivatif; tandai sebagai SPOT_FALLBACK secara jujur.
                     out.append({
                         "symbol": f"{base}_USDT",
                         "spot_symbol": sym,
                         "lastPrice": last_p,
-                        "fairPrice": fair_p,
+                        "fairPrice": round(last_p, price_decimals(last_p)),
                         "indexPrice": round(mid_p, price_decimals(last_p)),
-                        "fundingRate": est_funding,
-                        "holdVol": round(quote_vol * 0.42, 0),
+                        "fundingRate": 0.0,
+                        "holdVol": 0.0,
+                        "derivatives_available": False,
                         "amount24": quote_vol,
                         "volume24": float(item.get("volume") or 0.0),
                         "riseFallRate": chg_pct / 100.0,
@@ -311,7 +322,7 @@ def _fetch_mirror_24hr_tickers() -> list[dict]:
                         "bid1": bid_p,
                         "ask1": ask_p,
                         "timestamp": int(item.get("closeTime") or time.time() * 1000),
-                        "_source": "LIVE_OK",
+                        "_source": "SPOT_FALLBACK",
                     })
                 return out
     except Exception:
@@ -323,13 +334,14 @@ def fetch_all_mexc_tickers(top_n: int = 60) -> list[dict]:
     """
     Mengembalikan daftar seluruh pasangan USDT-M aktif beserta lastPrice, fairPrice,
     indexPrice, fundingRate, holdVol (Open Interest), bid1, ask1, dan volume 24 jam.
-    Ди-cache selama 10 detik untuk mendukung Two-Stage Screener (<1 detik).
+    Di-cache selama 3 detik secara thread-safe untuk mendukung Two-Stage Screener.
     """
     global _all_tickers_cache
     now = time.time()
-    cached_list, ts = _all_tickers_cache
-    if cached_list and (now - ts) < _ALL_TICKERS_TTL:
-        return cached_list[:top_n] if top_n else cached_list
+    with _cache_lock:
+        cached_list, ts = _all_tickers_cache
+        if cached_list and (now - ts) < _ALL_TICKERS_TTL:
+            return cached_list[:top_n] if top_n else cached_list
 
     raw = _fetch_mexc_contract_tickers()
     normalized = []
@@ -349,6 +361,7 @@ def fetch_all_mexc_tickers(top_n: int = 60) -> list[dict]:
                 "indexPrice": float(item.get("indexPrice") or last_p),
                 "fundingRate": float(item.get("fundingRate") or 0.0),
                 "holdVol": float(item.get("holdVol") or 0.0),
+                "derivatives_available": True,
                 "amount24": float(item.get("amount24") or item.get("volume24") or 0.0),
                 "volume24": float(item.get("volume24") or 0.0),
                 "riseFallRate": float(item.get("riseFallRate") or 0.0),
@@ -365,26 +378,29 @@ def fetch_all_mexc_tickers(top_n: int = 60) -> list[dict]:
     # Urutkan berdasarkan nilai transaksi 24 jam (amount24 USDT) tertinggi
     normalized.sort(key=lambda x: x.get("amount24", 0.0), reverse=True)
     if normalized:
-        _all_tickers_cache = (normalized, now)
+        with _cache_lock:
+            _all_tickers_cache = (normalized, now)
     return normalized[:top_n] if top_n else normalized
 
 
-def fetch_live_quote(symbol: str, force_fresh: bool = False) -> dict:
+def fetch_live_quote(symbol: str, force_fresh: bool = False, market_type: str = "futures") -> dict:
     """
     Mengambil quote real-time (Last Price, Fair Price, Index Price, Bid/Ask, Funding, OI)
-    untuk satu simbol kripto MEXC. Tanpa data sintetis.
-    Jika `force_fresh=True`, langsung mengambil ticker simbol tunggal terbaru (<1 detik)
-    agar grafik candlestick bergerak real-time tanpa jeda cache bulk.
+    untuk satu simbol kripto MEXC.
+    Jika fallback ke Spot mirror (atau mode spot), tidak mengarang fundingRate / holdVol.
     """
     now_ts = time.time()
     f_sym = resolve_symbol(symbol, "futures")
     spot_sym = resolve_symbol(symbol, "spot")
+    m_type = "spot" if str(market_type or "futures").lower().startswith("spot") else "futures"
+    cache_key = f"{f_sym}_{m_type}"
 
     ttl = 0.6 if force_fresh else _QUOTE_TTL
-    if f_sym in _quote_cache:
-        cached_q, ts = _quote_cache[f_sym]
-        if now_ts - ts < ttl:
-            return cached_q
+    with _cache_lock:
+        if cache_key in _quote_cache:
+            cached_q, ts = _quote_cache[cache_key]
+            if now_ts - ts < ttl:
+                return cached_q
 
     meta = DEFAULT_ASSETS.get(
         f_sym,
@@ -392,12 +408,12 @@ def fetch_live_quote(symbol: str, force_fresh: bool = False) -> dict:
     )
 
     matched = None
-    # 1. Jika tidak force_fresh, cek dari bulk ticker cache jika masih segar
-    if not force_fresh:
+    # 1. Jika mode futures dan tidak force_fresh, cek dari bulk ticker cache jika masih segar
+    if m_type == "futures" and not force_fresh:
         all_t = fetch_all_mexc_tickers(top_n=250)
         matched = next((t for t in all_t if t["symbol"] == f_sym), None)
 
-    # 2. Panggil endpoint spesifik simbol jika force_fresh atau tidak ada di top 250
+    # 2. Panggil endpoint Spot/Mirror spesifik simbol jika mode spot, force_fresh, atau tidak ada di top 250
     if matched is None:
         try:
             url = f"{settings.LIVE_CRYPTO_MIRROR_URL}/ticker/24hr?symbol={spot_sym}"
@@ -409,16 +425,15 @@ def fetch_live_quote(symbol: str, force_fresh: bool = False) -> dict:
                     bid_p = float(item.get("bidPrice") or last_p)
                     ask_p = float(item.get("askPrice") or last_p)
                     mid_p = (bid_p + ask_p) / 2.0 if (bid_p > 0 and ask_p > 0) else last_p
-                    vwap = float(item.get("weightedAvgPrice") or mid_p)
-                    vwap_dev = (last_p - vwap) / vwap if vwap > 0 else 0.0
                     matched = {
                         "symbol": f_sym,
                         "spot_symbol": spot_sym,
                         "lastPrice": last_p,
-                        "fairPrice": round(float(0.7 * mid_p + 0.3 * vwap), price_decimals(last_p)),
+                        "fairPrice": round(last_p, price_decimals(last_p)),
                         "indexPrice": round(mid_p, price_decimals(last_p)),
-                        "fundingRate": round(float(np.clip(vwap_dev * 0.015, -0.0015, 0.0015)), 6),
-                        "holdVol": round(float(item.get("quoteVolume") or 0.0) * 0.42, 0),
+                        "fundingRate": 0.0,
+                        "holdVol": 0.0,
+                        "derivatives_available": False,
                         "amount24": float(item.get("quoteVolume") or 0.0),
                         "volume24": float(item.get("volume") or 0.0),
                         "riseFallRate": float(item.get("priceChangePercent") or 0.0) / 100.0,
@@ -427,11 +442,11 @@ def fetch_live_quote(symbol: str, force_fresh: bool = False) -> dict:
                         "bid1": bid_p,
                         "ask1": ask_p,
                         "timestamp": int(item.get("closeTime") or now_ts * 1000),
-                        "_source": "LIVE_OK",
+                        "_source": "LIVE_OK" if m_type == "spot" else "SPOT_FALLBACK",
                     }
         except Exception:
             matched = None
-        if matched is None and force_fresh:
+        if matched is None and m_type == "futures" and force_fresh:
             all_t = fetch_all_mexc_tickers(top_n=250)
             matched = next((t for t in all_t if t["symbol"] == f_sym), None)
 
@@ -461,7 +476,8 @@ def fetch_live_quote(symbol: str, force_fresh: bool = False) -> dict:
             "spot_symbol": spot_sym,
             "name": meta.get("name", get_base_token(f_sym)),
             "type": "crypto",
-            "market_type": "MEXC_FUTURES",
+            "market_type": "MEXC_SPOT" if m_type == "spot" else "MEXC_FUTURES",
+            "derivatives_available": bool(matched.get("derivatives_available", False)) if m_type == "futures" else False,
             "price": round(price, dec),
             "last_price": round(price, dec),
             "fair_price": round(fair_p, dec),
@@ -487,13 +503,16 @@ def fetch_live_quote(symbol: str, force_fresh: bool = False) -> dict:
             "data_age_ms": status_obj["data_age_ms"],
             "halt_reason": status_obj["halt_reason"],
         }
-        _quote_cache[f_sym] = (quote_res, now_ts)
-        _last_good_quote[f_sym] = (quote_res, server_ts)
+        with _cache_lock:
+            _bounded_set(_quote_cache, cache_key, (quote_res, now_ts), _MAX_QUOTE_CACHE_ITEMS)
+            _bounded_set(_last_good_quote, cache_key, (quote_res, server_ts), _MAX_QUOTE_CACHE_ITEMS)
         return quote_res
 
     # Circuit Breaker: jika koneksi terputus, cek last_good_quote dan evaluasi umur data
-    if f_sym in _last_good_quote:
-        last_q, last_ts = _last_good_quote[f_sym]
+    with _cache_lock:
+        last_entry = _last_good_quote.get(cache_key)
+    if last_entry is not None:
+        last_q, last_ts = last_entry
         stale_q = dict(last_q)
         status_obj = build_data_status("SPOT_FALLBACK", last_updated=last_ts, symbol=f_sym)
         stale_q["data_status"] = status_obj
@@ -583,14 +602,15 @@ def fetch_ohlcv(
     now_ts = time.time()
     ttl = 0.8 if tf_raw == "1s" else (1.5 if tf_raw in ("1m", "5m") else (3.0 if tf_raw in ("15m", "30m") else 8.0))
 
-    if not force_live and cache_key in _ohlcv_cache:
-        cached_df, ts = _ohlcv_cache[cache_key]
-        if now_ts - ts < ttl:
-            return cached_df.copy()
-    elif cache_key in _ohlcv_cache:
-        cached_df, ts = _ohlcv_cache[cache_key]
-        if now_ts - ts < min(ttl, 1.2):
-            return cached_df.copy()
+    with _cache_lock:
+        if not force_live and cache_key in _ohlcv_cache:
+            cached_df, ts = _ohlcv_cache[cache_key]
+            if now_ts - ts < ttl:
+                return cached_df.copy()
+        elif cache_key in _ohlcv_cache:
+            cached_df, ts = _ohlcv_cache[cache_key]
+            if now_ts - ts < min(ttl, 1.2):
+                return cached_df.copy()
 
     # 1. Coba MEXC Contract API v1 (/kline/{symbol}?interval=Min15) jika market_type == futures dan tidak terblokir ISP
     if m_type == "futures" and tf_raw != "1s" and now_ts >= _mexc_direct_unreachable_until:
@@ -610,7 +630,7 @@ def fetch_ohlcv(
                 if len(closes) >= 15:
                     dec = price_decimals(closes[-1])
                     if tf_raw == "1d":
-                        fmt_times = [datetime.fromtimestamp(int(t)).strftime("%Y-%m-%d") for t in times]
+                        fmt_times = [datetime.fromtimestamp(int(t), tz=timezone.utc).strftime("%Y-%m-%d") for t in times]
                     else:
                         fmt_times = [int(t) for t in times]
                     df = pd.DataFrame({
@@ -624,10 +644,12 @@ def fetch_ohlcv(
                     df.attrs["data_source"] = "LIVE_OK"
                     df.attrs["data_status"] = "LIVE_OK"
                     df.attrs["last_updated"] = now_ts
-                    _ohlcv_cache[cache_key] = (df, now_ts)
+                    with _cache_lock:
+                        _bounded_set(_ohlcv_cache, cache_key, (df, now_ts), _MAX_OHLCV_CACHE_ITEMS)
                     return df.copy()
         except Exception:
-            _mexc_direct_unreachable_until = now_ts + 120.0
+            with _cache_lock:
+                _mexc_direct_unreachable_until = now_ts + 120.0
 
     # 2. Live Crypto Spot/Mirror API v3 (/klines?symbol=BTCUSDT&interval=15m&limit=240)
     spot_iv = SPOT_INTERVAL_MAP.get(tf_raw, "15m")
@@ -644,7 +666,7 @@ def fetch_ohlcv(
                 for r in rows:
                     open_ts_sec = int(r[0]) // 1000
                     if tf_raw == "1d":
-                        times.append(datetime.fromtimestamp(open_ts_sec).strftime("%Y-%m-%d"))
+                        times.append(datetime.fromtimestamp(open_ts_sec, tz=timezone.utc).strftime("%Y-%m-%d"))
                     else:
                         times.append(open_ts_sec)
                     opens.append(float(r[1]))
@@ -662,17 +684,21 @@ def fetch_ohlcv(
                     "Volume": np.round(vols, 2),
                 }).drop_duplicates(subset=["Time"], keep="last").tail(limit).reset_index(drop=True)
 
-                df.attrs["data_source"] = "LIVE_OK"
-                df.attrs["data_status"] = "LIVE_OK"
+                src_label = "LIVE_OK" if m_type == "spot" else "SPOT_FALLBACK"
+                df.attrs["data_source"] = src_label
+                df.attrs["data_status"] = src_label
                 df.attrs["last_updated"] = now_ts
-                _ohlcv_cache[cache_key] = (df, now_ts)
+                with _cache_lock:
+                    _bounded_set(_ohlcv_cache, cache_key, (df, now_ts), _MAX_OHLCV_CACHE_ITEMS)
                 return df.copy()
     except Exception:
         pass
 
     # 3. Fallback ke cache terakhir jika masih ada (dengan penanda usia data jujur untuk Circuit Breaker)
-    if cache_key in _ohlcv_cache:
-        stale_df, old_ts = _ohlcv_cache[cache_key]
+    with _cache_lock:
+        stale_entry = _ohlcv_cache.get(cache_key)
+    if stale_entry is not None:
+        stale_df, old_ts = stale_entry
         df_copy = stale_df.copy()
         age = now_ts - old_ts
         df_copy.attrs["data_source"] = "STALE_HALTED" if age > settings.STALE_DATA_THRESHOLD_SECONDS else "SPOT_FALLBACK"
@@ -686,16 +712,18 @@ def fetch_ohlcv(
     return empty_df
 
 
-def get_asset_overview(symbol: str) -> dict:
+def get_asset_overview(symbol: str, market_type: str = "futures") -> dict:
     """Mendapatkan ringkasan pasar real-time MEXC untuk instrumen kripto."""
     f_sym = resolve_symbol(symbol, "futures")
-    quote = fetch_live_quote(f_sym)
+    m_type = "spot" if str(market_type or "futures").lower().startswith("spot") else "futures"
+    quote = fetch_live_quote(f_sym, market_type=m_type)
     return {
         "symbol": f_sym,
         "spot_symbol": quote.get("spot_symbol", resolve_symbol(symbol, "spot")),
         "name": quote["name"],
         "type": "crypto",
-        "market_type": quote.get("market_type", "MEXC_FUTURES"),
+        "market_type": quote.get("market_type", "MEXC_SPOT" if m_type == "spot" else "MEXC_FUTURES"),
+        "derivatives_available": quote.get("derivatives_available", False),
         "price": quote["price"],
         "fair_price": quote.get("fair_price", quote["price"]),
         "index_price": quote.get("index_price", quote["price"]),

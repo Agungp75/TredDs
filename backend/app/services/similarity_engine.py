@@ -80,7 +80,8 @@ def compute_statistical_significance(returns: list[float], prob_up: float = None
     except Exception:
         pass
 
-    p_value = round(min(p_val_t, p_val_w), 4)
+    # Koreksi Bonferroni untuk dua uji statistik (t-test & Wilcoxon) agar tidak menaikkan false positive
+    p_value = round(min(1.0, 2.0 * min(p_val_t, p_val_w)), 4)
     is_sig = bool(p_value < 0.05)
 
     if not is_sig:

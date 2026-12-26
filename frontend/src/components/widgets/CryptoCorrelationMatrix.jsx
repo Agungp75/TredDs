@@ -27,10 +27,12 @@ export default function CryptoCorrelationMatrix() {
   const rsList = data?.relative_strength || [];
 
   return (
-    <div className="bg-surface-container-low rounded-xl border border-outline-variant/60 p-5 space-y-4">
-      <div className="flex items-center justify-between border-b border-outline-variant/40 pb-3">
-        <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-primary text-[20px]">hub</span>
+    <div className="clay-card rounded-3xl p-5 space-y-4">
+      <div className="flex items-center justify-between border-b border-outline-variant/60 pb-3">
+        <div className="flex items-center gap-2.5">
+          <div className="p-2 rounded-xl bg-primary-fixed text-primary border border-primary/25 clay-pill">
+            <span className="material-symbols-outlined text-[18px]">hub</span>
+          </div>
           <div>
             <h3 className="text-sm font-headline font-bold text-on-surface uppercase tracking-wider">
               BTC Gate & Relative Strength (RS Alt/BTC)
@@ -40,7 +42,7 @@ export default function CryptoCorrelationMatrix() {
             </p>
           </div>
         </div>
-        <span className="px-2 py-0.5 text-[10px] font-mono rounded bg-surface-container-highest text-cyan-400 border border-cyan-500/30">
+        <span className="px-2.5 py-1 text-[10px] font-mono rounded-full bg-primary-fixed text-primary border border-primary/25 font-semibold clay-pill">
           LIVE 1H MATRIX
         </span>
       </div>
@@ -59,21 +61,21 @@ export default function CryptoCorrelationMatrix() {
               <Link
                 key={item.symbol}
                 to={`/analysis/${encodeURIComponent(item.symbol)}`}
-                className="flex items-center justify-between p-2.5 rounded-lg bg-surface-container hover:bg-surface-container-high border border-outline-variant/40 transition-colors"
+                className="flex items-center justify-between p-3 rounded-2xl neu-btn transition-all"
               >
                 <div className="flex items-center gap-2.5">
                   <span className="font-mono font-bold text-xs text-on-surface">
                     {item.symbol.replace('_USDT', '/USDT')}
                   </span>
                   <span
-                    className={`px-1.5 py-0.5 text-[9px] font-mono font-bold rounded ${
+                    className={`px-2 py-0.5 text-[9px] font-mono font-bold rounded-full border clay-pill ${
                       item.status === 'DECOUPLED_STRONG_LEADER'
-                        ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                        ? 'bg-tertiary-container text-on-tertiary-container border-tertiary/25'
                         : isLeader
-                        ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30'
+                        ? 'bg-primary-fixed text-primary border-primary/25'
                         : item.status === 'LAGGING_WEAK'
-                        ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
-                        : 'bg-surface-container-highest text-on-surface-variant'
+                        ? 'bg-error-container text-on-error-container border-error/25'
+                        : 'neu-inset text-on-surface-variant border-white/[0.06]'
                     }`}
                   >
                     {item.status.replace(/_/g, ' ')}
@@ -84,7 +86,7 @@ export default function CryptoCorrelationMatrix() {
                   <span className="text-on-surface-variant text-[11px]">
                     Corr: <strong className="text-on-surface">{corr.toFixed(2)}</strong>
                   </span>
-                  <span className={`font-bold ${rs >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  <span className={`font-bold ${rs >= 0 ? 'text-tertiary' : 'text-error'}`}>
                     RS: {rs >= 0 ? `+${rs.toFixed(2)}%` : `${rs.toFixed(2)}%`}
                   </span>
                 </div>
