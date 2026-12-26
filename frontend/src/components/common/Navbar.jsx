@@ -99,9 +99,9 @@ export default function Navbar() {
       </div>
 
       {/* 2. Main Navigation Bar (Left Logo | Center 3 Buttons: Home, Spot, Future | Right Controls) */}
-      <div className="h-15 max-w-[1720px] mx-auto px-4 sm:px-6 xl:px-10 flex items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr] gap-4 border-b border-white/[0.06]">
+      <div className="h-15 max-w-[1720px] mx-auto px-4 sm:px-6 xl:px-10 flex items-center justify-between lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-3 xl:gap-4 border-b border-white/[0.06]">
         {/* Left: Brand Logo */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <Link to="/" className="flex items-center gap-2.5 group shrink-0">
             <AtredLogo size={32} className="h-8 w-auto object-contain transition-transform group-hover:scale-105" />
             <div className="flex items-center gap-2">
@@ -169,33 +169,17 @@ export default function Navbar() {
           })}
         </div>
 
-        {/* Right: Status Telemetry & Controls */}
-        <div className="flex items-center justify-end gap-2.5">
-          {/* MEXC WebSocket Edge & 0% Maker Fee Badge */}
-          <div className="hidden 2xl:flex items-center gap-2 px-2.5 py-1.5 rounded-lg neu-inset text-[11px] font-mono shrink-0">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                wsConnected ? 'bg-primary animate-pulse' : 'bg-[#e6b34b]'
-              }`}
-            ></span>
-            <span className="text-primary font-semibold uppercase tracking-wider">
-              {wsConnected
-                ? isSpot
-                  ? 'MEXC SPOT • 0% MAKER'
-                  : 'MEXC FUTURES • 0% MAKER'
-                : 'SYNCING MEXC'}
-            </span>
-          </div>
-
+        {/* Right: Quick Search & Controls */}
+        <div className="flex items-center justify-end gap-2 xl:gap-2.5 min-w-0">
           {/* Quick Search */}
-          <form onSubmit={handleSearchSubmit} className="relative hidden md:flex items-center">
+          <form onSubmit={handleSearchSubmit} className="relative hidden md:flex items-center min-w-0">
             <Search className="w-3.5 h-3.5 text-on-surface-variant absolute left-3 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="⌘K Cari koin..."
-              className="w-40 xl:w-52 pl-8 pr-3 py-1.5 text-xs font-mono rounded-lg neu-inset text-on-surface focus:outline-none focus:border-primary/60 placeholder:text-secondary transition-all"
+              className="w-36 lg:w-32 xl:w-44 2xl:w-52 pl-8 pr-3 py-1.5 text-xs font-mono rounded-lg neu-inset text-on-surface focus:outline-none focus:border-primary/60 placeholder:text-secondary transition-all"
             />
           </form>
 
@@ -303,17 +287,23 @@ export default function Navbar() {
             })}
           </nav>
 
-          <div className="hidden 2xl:flex items-center gap-2 text-[11px] font-mono text-on-surface-variant shrink-0">
-            <span>Feed:</span>
-            <span
-              className={`px-2.5 py-0.5 rounded-md font-semibold uppercase border ${
-                isSpot
-                  ? 'bg-tertiary-container text-tertiary border-tertiary/30'
-                  : 'bg-primary-fixed text-primary border-primary/30'
-              }`}
-            >
-              {isSpot ? 'MEXC SPOT (USDT)' : 'MEXC FUTURE (USDT-M)'}
-            </span>
+          <div className="hidden xl:flex items-center gap-2 text-[11px] font-mono text-on-surface-variant shrink-0">
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md neu-inset">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  wsConnected ? 'bg-primary animate-pulse' : 'bg-[#e6b34b]'
+                }`}
+              />
+              <span className="text-primary font-semibold uppercase tracking-wider">
+                {wsConnected
+                  ? isSpot
+                    ? 'MEXC SPOT • 0% MAKER'
+                    : 'MEXC FUTURES • 0% MAKER'
+                  : isSpot
+                  ? 'SPOT • 0% MAKER'
+                  : 'FUTURES • 0% MAKER'}
+              </span>
+            </div>
           </div>
         </div>
       </div>
