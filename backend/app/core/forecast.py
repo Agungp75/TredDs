@@ -133,17 +133,16 @@ def forecast_next_move(
     df: pd.DataFrame,
     base_direction: str,
     base_plan: dict,
-    base_confidence: float = 58.0,
+    base_confidence: float = 50.0,
     timeframe: str = "15m",
     horizon_bars: int = 12,
+    live_price: Optional[float] = None,
 ) -> dict:
     """
-    Prediksi fase berikutnya setelah formasi grafik saat ini (dipakai untuk area masa depan chart).
-
-    Args:
-        df: OHLCV LENGKAP termasuk candle live (agar ekstrem impulse terbaru ikut terbaca).
-        base_direction: arah sinyal dari mesin skor (`determine_comprehensive_signal`).
-        base_plan: rencana eksekusi lama (`calculate_dynamic_tp_sl`) untuk cek kedaluwarsa.
+    Execution & Pullback Planner (Area Ungu / Forward Projection) — Anti-Repaint (Fase 1.2):
+      - Wajib memproses `df` yang sudah confirmed closed (`df_struct = df.iloc[:-1]`) agar fase tidak repaint intra-candle.
+      - `live_price` hanya digunakan untuk evaluasi jarak harga ke zona entry & invalidasi dini.
+      - TIDAK memiliki otoritas untuk membalik arah Layer 1 + Layer 2.
     """
     n = len(df)
     if n < 40:
@@ -156,8 +155,9 @@ def forecast_next_move(
     vols = df['Volume'].astype(float).values
     close_s = df['Close'].astype(float)
 
-    live = float(closes[-1])
-    dec = _dec(live)
+    struct_close = float(closes[-1])
+    live = float(live_price if (live_price is not None and live_price > 0) else struct_close)
+    dec = _dec(struct_close)
 
     atr_s = calculate_atr(df, 14).bfill().fillna(live * 0.005)
     atr_now = max(float(atr_s.iloc[-1]), live * 0.002)
@@ -626,41 +626,134 @@ def forecast_next_move(
     }
 
 
-def apply_forward_plan(tp_sl: dict, forecast: dict, win_rate_pct: float = 56.0) -> dict:
+def apply_forward_plan(tp_sl: dict, forecast: dict, win_rate_pct: float = 52.0) -> dict:
     """
-    Mengganti level eksekusi lama dengan rencana ke depan dari `forecast_next_move`,
-    lalu menghitung ulang RR, EV bersih, leverage aman, dan koordinat lingkaran sinyal (`signal_circles`).
+    Execution & Pullback Planner (Fase 1.2 — Otoritas Dibatasi):
+      - DILARANG membalik (`override`) arah `direction` hasil Layer 1 + Layer 2!
+      - Jika base_direction == "NEUTRAL": pertahankan NEUTRAL (jangan memicu entry sepihak).
+      - Jika rencana forward SEARAH dengan Layer 1 + Layer 2: sempurnakan zona pullback entry
+        dan target proyeksi ke depan sambil tetap menjaga SL struktural & kalibrasi EV jujur.
+      - Jika rencana forward BERLAWANAN dengan Layer 1 + Layer 2: JANGAN balik arah posisi;
+        turunkan status sinyal menjadi `NEUTRAL` dengan `trade_validity = "CONFLICT_WAIT"`!
     """
     plan = forecast.get("trade_plan") if forecast else None
     if not plan or not forecast.get("override_plan"):
         return tp_sl
 
+    base_dir = str(tp_sl.get("direction") or "NEUTRAL").upper()
+    plan_dir = str(plan.get("direction") or "NEUTRAL").upper()
+
+    # 1. Jika Layer 1+2 memutuskan NEUTRAL / WAIT, Forward Engine tidak boleh memaksa masuk posisi
+    if base_dir == "NEUTRAL":
+        updated = dict(tp_sl)
+        updated["forward_plan_applied"] = False
+        updated["forward_alignment"] = "BASE_NEUTRAL_WAIT"
+        return updated
+
+    # 2. Jika Forward Phase BERLAWANAN dengan Layer 1+2 -> DILARANG membalik arah! Turunkan ke CONFLICT_WAIT!
+    if plan_dir != base_dir:
+        updated = dict(tp_sl)
+        existing_circles = dict(tp_sl.get("signal_circles") or {})
+        if existing_circles.get("active"):
+            existing_circles["active"] = {
+                **existing_circles["active"],
+                "status": "WAIT",
+                "status_label": "CONFLICT / WAIT",
+                "badge_tag": "⏸️ CONFLICT WAIT",
+                "direction": "NEUTRAL",
+            }
+        updated.update({
+            "direction": "NEUTRAL",
+            "is_bearish": False,
+            "is_neutral": True,
+            "trade_validity": "CONFLICT_WAIT",
+            "net_expected_value_pct": 0.0,
+            "recommended_entry_type": "WAIT_NO_TRADE",
+            "forward_plan_applied": False,
+            "forward_alignment": "CONFLICT_WITH_LAYER12",
+            "signal_circles": existing_circles,
+            "entry_warning": (
+                f"CONFLICT / WAIT: Arah Layer 1+2 ({base_dir}) bertentangan dengan Forward Phase "
+                f"({plan_dir} — {forecast.get('phase_label')}). Posisi ditahan hingga selaras."
+            ),
+            "position_sizing": {
+                **(tp_sl.get("position_sizing") or {}),
+                "half_kelly_capital_fraction_pct": 0.0,
+                "safe_max_leverage": "1x",
+                "safe_max_leverage_num": 1,
+            },
+            "pivot_context": {
+                **(tp_sl.get("pivot_context") or {}),
+                "moment_status": "CONFLICT_WAIT",
+                "moment_label": f"⏸️ CONFLICT / WAIT (Layer 1+2 {base_dir} vs Forecast {plan_dir})",
+            },
+        })
+        return updated
+
+    # 3. Searah dengan Layer 1+2 -> Sempurnakan zona pullback entry & proyeksi Purple Zone
     live = float(forecast.get("current_price") or tp_sl.get("breakout_price") or plan["entry"])
     dec = _dec(live)
-    is_short = plan["direction"] == "SHORT"
-    entry, sl, tp1, tp2 = float(plan["entry"]), float(plan["sl"]), float(plan["tp1"]), float(plan["tp2"])
+    is_short = (base_dir == "SHORT")
+
+    # Pertahankan SL struktural paling aman (jangan mempersempit SL ke dalam swing!)
+    base_sl = float(tp_sl.get("sl") or plan["sl"])
+    plan_sl = float(plan["sl"])
+    sl = max(base_sl, plan_sl) if is_short else min(base_sl, plan_sl)
+
+    entry = float(plan["entry"])
+    tp1 = float(tp_sl.get("tp1") or plan["tp1"])
+    tp2 = float(tp_sl.get("tp2") or plan["tp2"])
+
+    # Pastikan TP1 & TP2 selalu berada di depan entry & live price
+    safe_atr = max(float(tp_sl.get("atr") or live * 0.005), 1e-12)
+    if is_short:
+        if tp1 >= min(live, entry) - 0.5 * safe_atr:
+            tp1 = float(plan["tp1"])
+        if tp2 >= tp1 - 0.5 * safe_atr:
+            tp2 = float(plan["tp2"])
+    else:
+        if tp1 <= max(live, entry) + 0.5 * safe_atr:
+            tp1 = float(plan["tp1"])
+        if tp2 <= tp1 + 0.5 * safe_atr:
+            tp2 = float(plan["tp2"])
 
     risk = max(abs(sl - entry), live * 0.001)
     reward_tp1 = max((entry - tp1) if is_short else (tp1 - entry), 0.0)
     reward_tp2 = max((entry - tp2) if is_short else (tp2 - entry), 0.0)
     gross_rr = round(reward_tp2 / risk, 2) if risk > 0 else 0.0
 
-    fee_rt_pct = float(tp_sl.get("round_trip_fee_pct") or 0.03)
+    fee_rt_pct = float(tp_sl.get("round_trip_fee_pct") or 0.025)
+    ob_slippage_pct = float(tp_sl.get("estimated_slippage_pct") or 0.015)
+    total_friction = fee_rt_pct + ob_slippage_pct
+
     risk_pct = risk / entry * 100.0 if entry > 0 else 1.0
     reward_tp2_pct = reward_tp2 / entry * 100.0 if entry > 0 else 0.0
     blended_pct = (0.5 * reward_tp1 + 0.5 * reward_tp2) / entry * 100.0 if entry > 0 else 0.0
-    net_rr = round(max(0.0, reward_tp2_pct - fee_rt_pct) / (risk_pct + fee_rt_pct), 2) if (risk_pct + fee_rt_pct) > 0 else 0.0
+    net_rr = round(max(0.0, reward_tp2_pct - total_friction) / (risk_pct + total_friction), 2) if (risk_pct + total_friction) > 0 else 0.0
 
-    p = float(np.clip((forecast.get("primary") or {}).get("probability", win_rate_pct) / 100.0, 0.30, 0.85))
-    ev_net = round(p * blended_pct - (1.0 - p) * risk_pct - fee_rt_pct, 3)
+    # Gunakan probabilitas menang terkalibrasi (Bayesian Shrinkage) dari tp_sl!
+    p_hat = float(tp_sl.get("calibrated_win_prob") or np.clip(win_rate_pct / 100.0, 0.30, 0.65))
+    ev_net = round(p_hat * blended_pct - (1.0 - p_hat) * risk_pct - total_friction, 3)
 
     from app.core.config import settings
-    validity = "EXECUTABLE_HIGH_EDGE" if (ev_net > settings.MIN_NET_EV_PCT and net_rr >= settings.MIN_NET_RR) else "SKIP_LOW_EV"
+    if ev_net <= 0.0:
+        validity = "NO_EDGE"
+        half_kelly_pct = 0.0
+    elif tp_sl.get("trade_validity") == "WAIT_PULLBACK":
+        validity = "WAIT_PULLBACK"
+        b = max(net_rr, 0.1)
+        full_kelly = max(0.0, (p_hat * b - (1.0 - p_hat)) / b)
+        half_kelly_pct = round(float(np.clip(0.5 * full_kelly * 100.0, 0.0, 15.0)), 2)
+    elif ev_net > settings.MIN_NET_EV_PCT and net_rr >= settings.MIN_NET_RR:
+        validity = "EXECUTABLE_HIGH_EDGE"
+        b = max(net_rr, 0.1)
+        full_kelly = max(0.0, (p_hat * b - (1.0 - p_hat)) / b)
+        half_kelly_pct = round(float(np.clip(0.5 * full_kelly * 100.0, 0.0, 25.0)), 2)
+    else:
+        validity = "SKIP_LOW_EV"
+        half_kelly_pct = 0.0
 
-    b = max(net_rr, 0.1)
-    full_kelly = max(0.0, (p * b - (1.0 - p)) / b)
-    half_kelly_pct = round(float(np.clip(0.5 * full_kelly * 100.0, 1.0, 25.0)), 2)
-    safe_lev = int(np.clip(np.floor(1.0 / max(risk_pct + 0.15, 0.05)), 1, 20))
+    safe_lev = 1 if ev_net <= 0.0 else int(np.clip(np.floor(1.0 / max(risk_pct + 0.15, 0.05)), 1, 20))
 
     moment_labels = {
         "WAITING_RETEST": f"🟡 BARU MEMASUKI: TUNGGU RETEST KE {round(entry, dec)}",
@@ -668,7 +761,6 @@ def apply_forward_plan(tp_sl: dict, forecast: dict, win_rate_pct: float = 56.0) 
         "ACTIVE_NOW": f"🟢 PASANG POSISI SEKARANG (Area Sinyal Aktif @ {round(entry, dec)})",
     }
     status = plan.get("moment_status", "WAITING_RETEST")
-    safe_atr = max(float(tp_sl.get("atr") or live * 0.005), 1e-12)
     dist_atr = abs(entry - live) / safe_atr
     is_active_now = (status == "ACTIVE_NOW") or (dist_atr <= 0.25)
     if is_active_now:
@@ -676,21 +768,21 @@ def apply_forward_plan(tp_sl: dict, forecast: dict, win_rate_pct: float = 56.0) 
 
     existing_circles = dict(tp_sl.get("signal_circles") or {})
     prev_active = dict(existing_circles.get("active") or {})
-    direction_str = "SHORT" if is_short else "LONG"
     existing_circles["active"] = {
         **prev_active,
         "price": round(entry, dec),
         "bars_offset": 0 if is_active_now else 2,
         "status": "ACTIVE_NOW" if is_active_now else "UPCOMING",
         "status_label": "PASANG SEKARANG (AKTIF)" if is_active_now else "BARU MEMASUKI (DI DEPAN)",
-        "badge_tag": f"🟢 Pasang {direction_str}" if is_active_now else f"🟡 Order {direction_str} Baru",
-        "direction": direction_str,
+        "badge_tag": f"🟢 Pasang {base_dir}" if is_active_now else f"🟡 Order {base_dir} Baru",
+        "direction": base_dir,
     }
 
     updated = dict(tp_sl)
     updated.update({
-        "direction": plan["direction"],
+        "direction": base_dir,
         "is_bearish": is_short,
+        "is_neutral": False,
         "maker_limit_entry": round(entry, dec),
         "aggressive_market_entry": round(live, dec),
         "recommended_entry_type": "STOP_ENTRY_CONFIRMATION" if plan["plan_type"] == "REVERSAL_CONFIRMATION" else "MAKER_LIMIT_0_FEE",
@@ -717,6 +809,7 @@ def apply_forward_plan(tp_sl: dict, forecast: dict, win_rate_pct: float = 56.0) 
         "entry_warning": plan["trigger"],
         "plan_type": plan["plan_type"],
         "forward_plan_applied": True,
+        "forward_alignment": "ALIGNED_WITH_LAYER12",
         "liquidity_sweep_level": round(sl, dec),
         "major_structure_level": forecast["impulse"]["end_price"],
         "position_sizing": {

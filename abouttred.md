@@ -1,504 +1,543 @@
-# DOKUMENTASI LENGKAP ARSITEKTUR KODE & METODOLOGI ANALISA SISTEM ATRED
+# DOKUMENTASI LENGKAP PROYEK ATRED (v3.1)
 
-> **Klasifikasi:** Dokumentasi Resmi Kode Sistem & Panduan Analisa Kuantitatif  
+> **Versi Dokumen:** Diperbarui sesuai kondisi kode sumber aktual (`ATRED v3.1 — MEXC Crypto Quantitative & Derivatives Platform`)  
 > **Berkas:** `abouttred.md`  
-> **Target Analisa:** Seluruh File Kode Sumber (`backend/app/core/`, `backend/app/services/`, `backend/app/api/`, `frontend/src/`)  
-> **Fokus Utama:** Mekanisme Kerja Nyata Engine Analisa Teknikal, Forward Forecasting, dan Eksekusi Anti-Stop-Hunt
+> **Tujuan:** Menjadi panduan dokumentasi yang mudah dipahami oleh developer baru, kontributor, maupun trader untuk memahami arsitektur sistem, alur data, dan fungsi **setiap file** di repositori ATRED — khususnya seluruh kode pada sisi **Backend (`backend/`)**.
 
 ---
 
 ## DAFTAR ISI
 
-1. [Ikhtisar Sistem & Filosofi Berbasis Kode (*Code-First Reality*)](#1-ikhtisar-sistem--filosofi-berbasis-kode-code-first-reality)
-2. [Peta Alur Kerja Sistem (Pipeline Eksekusi Kode End-to-End)](#2-peta-alur-kerja-sistem-pipeline-eksekusi-kode-end-to-end)
-3. [Deep-Dive: Engine Analisa Teknikal Kuantitatif (`quantitative.py`)](#3-deep-dive-engine-analisa-teknikal-kuantitatif-quantitativepy)
-   - 3.1. Algoritma Deteksi Pivot Ekstrem & Regresi Trendline Bebas Outlier
-   - 3.2. Indikator Standar Industri & Stochastic Slow PineScript (14, 3, 3)
-   - 3.3. Swing Failure Pattern (SFP) & Stop-Hunt Detector
-   - 3.4. Detektor Rezim Pasar Adaptif: ADX(14) & Hurst Exponent
-   - 3.5. BTC Macro Gatekeeper & Relative Strength Alt/BTC
-   - 3.6. Sistem Penilaian Multi-Faktor Komprehensif (-100 s.d +100)
-4. [Forward Forecast Engine: Prediksi Masa Depan & Solusi Sinyal Basi (`forecast.py`)](#4-forward-forecast-engine-prediksi-masa-depan--solusi-sinyal-basi-forecastpy)
-   - 4.1. Anatomi Masalah Sinyal Ketinggalan Zaman (*Stale Signal*)
-   - 4.2. Pengukuran Leg Impulse & Skor Kejenuhan Nyata (*Exhaustion Scoring*)
-   - 4.3. Klasifikasi 6 Fase Pasar
-   - 4.4. Proyeksi Jalur Skenario Utama vs Alternatif
-   - 4.5. Perumusan Rencana Trading Maju (*Forward Trade Plan*)
-   - 4.6. Cache Persistensi & Histeresis (Mencegah Sinyal Bolak-Balik)
-5. [Logika Eksekusi Anti-Stop-Hunt & Manajemen Risiko](#5-logika-eksekusi-anti-stop-hunt--manajemen-risiko)
-   - 5.1. Maker Limit Entry 0% Fee di Zona Likuiditas Diskon
-   - 5.2. Protected Stop Loss Berbasis MEXC `FAIR_PRICE` (Kebal *Scam Wick*)
-   - 5.3. Split Take-Profit: TP1 (50% + Pindah SL ke BEP) dan TP2 Runner
-   - 5.4. Formula Risk:Reward Otomatis & Net Expected Value (Net EV)
-6. [Engine Pendukung Analisa: Orderflow, Fraktal, & Pola Geometri](#6-engine-pendukung-analisa-orderflow-fraktal--pola-geometri)
-   - 6.1. Orderflow & Derivatif MEXC (`mexc_orderflow.py`)
-   - 6.2. Deteksi Pola Geometris & Candlestick (`pattern_engine.py`)
-   - 6.3. Historical Similarity Engine / Fraktal DTW (`similarity_engine.py`)
-   - 6.4. Kanvas Pencarian Pola Gambaran Tangan (`DrawPatternCanvas.jsx`)
-7. [Visualisasi Frontend & Arsitektur Chart TradingView (`TradingViewChart.jsx`)](#7-visualisasi-frontend--arsitektur-chart-tradingview-tradingviewchartjsx)
-   - 7.1. Hirarki Visual & Sistem Warna Semantik Konsisten
-   - 7.2. Algoritma Anti-Tabrakan Label Sisi Kanan (*Badge Stacking*)
-   - 7.3. `autoscaleInfoProvider` (Mencegah Garis SL/TP Terpotong Layar)
-   - 7.4. Panel Stochastic Slow Bawah & Mode Tampilan Simple vs Detail
-8. [Panduan Praktis Trader: Langkah Demi Langkah Melakukan Analisa di ATRED](#8-panduan-praktis-trader-langkah-demi-langkah-melakukan-analisa-di-atred)
-9. [Glosarium Lengkap Variabel & Kontrak Data API](#9-glosarium-lengkap-variabel--kontrak-data-api)
+1. [Apa Itu ATRED? (Penjelasan Singkat & Non-Teknis)](#1-apa-itu-atred-penjelasan-singkat--non-teknis)
+2. [Prinsip Arsitektur Utama Sistem](#2-prinsip-arsitektur-utama-sistem)
+3. [Struktur Direktori Proyek Secara Menyeluruh](#3-struktur-direktori-proyek-secara-menyeluruh)
+4. [Alur Kerja Sistem End-to-End (Dari Klik User hingga Hasil Analisa)](#4-alur-kerja-sistem-end-to-end-dari-klik-user-hingga-hasil-analisa)
+5. [Dokumentasi Backend Terperinci — File per File](#5-dokumentasi-backend-terperinci--file-per-file)
+   - [5.1. File Root Backend (`backend/`)](#51-file-root-backend-backend)
+   - [5.2. Entry Point & Registrasi Router (`backend/app/` & `backend/app/api/`)](#52-entry-point--registrasi-router-backendapp--backendappapi)
+   - [5.3. API Routers — Pintu Masuk Request (`backend/app/api/routers/`)](#53-api-routers--pintu-masuk-request-backendappapirouters)
+   - [5.4. Core Engine — Otak Matematika & Orkestrasi (`backend/app/core/`)](#54-core-engine--otak-matematika--orkestrasi-backendappcore)
+   - [5.5. Services Layer — Pengambil Data & Analisa Khusus (`backend/app/services/`)](#55-services-layer--pengambil-data--analisa-khusus-backendappservices)
+   - [5.6. Direktori Penyimpanan Lokal (`backend/cache/` & `backend/exports/`)](#56-direktori-penyimpanan-lokal-backendcache--backendexports)
+6. [Ringkasan Struktur Frontend (`frontend/src/`)](#6-ringkasan-struktur-frontend-frontendsrc)
+7. [Daftar Lengkap Endpoint REST API & WebSocket](#7-daftar-lengkap-endpoint-rest-api--websocket)
+8. [Cara Menjalankan Proyek & Pengujian](#8-cara-menjalankan-proyek--pengujian)
+9. [Glosarium Istilah & Kontrak Data Penting](#9-glosarium-istilah--kontrak-data-penting)
 
 ---
 
-## 1. IKHTISAR SISTEM & FILOSOFI BERBASIS KODE (*CODE-FIRST REALITY*)
+## 1. APA ITU ATRED? (PENJELASAN SINGKAT & NON-TEKNIS)
 
-Sistem **ATRED** (*Advanced Quantitative Trading & Predictive Intelligence Platform*) dibangun dengan arsitektur komputasi terdistribusi:
-- **Backend Core**: Python 3.11+ yang memanfaatkan pustaka saintifik `numpy`, `scipy.signal`, `scipy.spatial`, `pandas`, dan framework asinkron `fastapi`.
-- **Frontend Core**: React 18, Vite, TailwindCSS, dan library rendering grafik finansial institusional `lightweight-charts` (TradingView).
+**ATRED** (*Advanced Quantitative Trading & Predictive Intelligence Platform*) adalah aplikasi analisis pasar kripto (**100% Crypto — MEXC USDT-M Perpetual Futures & Spot**) yang membantu trader mengambil keputusan berbasis perhitungan matematika, data orderbook riil, dan statistik historis.
 
-### Prinsip Utama Penulisan Kode:
-1. **100% Deterministik Matematis (Tanpa Halusinasi Angka):**
-   Di seluruh basis kode (`quantitative.py`, `forecast.py`, `pattern_engine.py`, `mexc_orderflow.py`), **tidak ada satupun angka harga, stop loss, take profit, atau level pivot yang digenerate oleh AI**. Semua angka adalah turunan langsung dari fungsi matematika teruji.
-2. **Zero-Slippage & Anti-Fee Bleeding:**
-   Engine dirancang secara spesifik untuk meminimalkan *taker fee* dan *slippage*. Posisi diarahkan menggunakan **Post-Only Maker Limit Order** (0% fee di bursa MEXC).
-3. **Ketahanan Data Real-Time & Circuit Breaker:**
-   Sistem memvalidasi setiap candle. Jika umur data melampaui 60 detik atau terjadi deviasi harga abnormal antara bursa spot dan derivatif perpetual (*basis dislocation*), sistem secara otomatis mengaktifkan status `HALTED_DATA_STALE` dan menolak merilis sinyal eksekusi.
+Secara sederhana, ATRED memiliki **5 kemampuan utama**:
+
+1. **Market Screener Dua Tahap (`/screener`):**
+   Memindai pasar kripto MEXC secara otomatis, menyaring koin paling aktif dan likuid, lalu memberi skor peluang (`0–100`), arah (`LONG` / `SHORT` / `NEUTRAL (WAIT)`), serta rencana *Entry, Stop Loss,* dan *Take Profit*.
+2. **Terminal Analisa Mendalam 3-Layer (`/analysis/:symbol`):**
+   Membedah satu koin secara lengkap melalui 3 lapisan:
+   - **Layer 1 (Teknikal & Pola Chart):** Indikator (RSI, ATR, MACD, Bollinger Bands, Stochastic), garis tren tahan outlier, deteksi *Swing Failure Pattern (SFP)* / jebakan *stop-hunt*, filter rezim pasar (ADX + Hurst Exponent), filter kondisi Bitcoin (*BTC Gatekeeper*), dan proyeksi langkah berikutnya (*Forward Forecast*).
+   - **Layer 2 (Orderflow & Derivatif MEXC):** Ketebalan antrean beli/jual Orderbook 20 level (*OBI*), tekanan beli/jual agresif (*True Taker CVD*), perubahan *Open Interest*, *Funding Rate*, serta batas ukuran modal maksimal agar tidak terkena *slippage*.
+   - **Layer 3 (Kemiripan Historis / Fraktal):** Mencari pola grafik di masa lalu yang paling mirip dengan kondisi saat ini (menggunakan Euclidean, Pearson, dan *Dynamic Time Warping*), lalu menguji signifikansi statistiknya (*Wilcoxon / t-test*).
+3. **Analis AI Multi-Provider + Guardrail:**
+   Merangkum hasil hitungan matematis ke dalam bahasa yang mudah dibaca (mode *overview, scalping, swing, investing, scenarios, chat*). Mendukung Google Gemini, OpenAI, DeepSeek, Groq, maupun LLM lokal (Ollama/vLLM), dilengkapi proteksi keamanan anti-SSRF. **AI tidak pernah mengarang angka harga** — semua angka berasal dari mesin kuantitatif.
+4. **Draw Pattern Search & Chart Image Search:**
+   - **Draw Pattern Search (`/crypto`):** Trader bisa menggambar bentuk grafik dengan mouse di kanvas, lalu sistem mencari koin live yang sedang membentuk pola serupa.
+   - **Chart Image Search (`/chart-image-search`):** Trader bisa mengunggah screenshot chart TradingView (diproses **100% di RAM dan langsung dihapus**, tidak pernah disimpan ke disk), lalu sistem mengekstrak kurva harga & anotasi garisnya untuk mencari koin dengan grafik + analisa yang mirip.
+5. **MEXC Spot Drawdown Scanner (`/spot-scanner`):**
+   Memindai koin pasar Spot yang sedang turun 50%–90% dari puncak siklusnya untuk mencari aset yang sedang membentuk dasar (*base formation*) atau mulai memantul, lengkap dengan fitur ekspor ke CSV.
 
 ---
 
-## 2. PETA ALUR KERJA SISTEM (PIPELINE EKSEKUSI KODE END-TO-END)
+## 2. PRINSIP ARSITEKTUR UTAMA SISTEM
 
-Ketika pengguna membuka detail suatu koin (misalnya `BTC_USDT` timeframe `15m`), berikut adalah rantai eksekusi kode yang terjadi di backend dan frontend:
+Beberapa aturan penting yang tertanam di dalam kode ATRED v3.1:
+
+| Prinsip | Penjelasan Sederhana | Lokasi Implementasi Utama |
+| :--- | :--- | :--- |
+| **Single Source of Truth (0% Split-Brain)** | Halaman Terminal Analisa, Analis AI, dan Screener Tahap 2 **wajib memakai satu jalur kalkulasi yang sama** sehingga arah sinyal, Entry, SL, dan TP tidak pernah bertentangan antar menu. | [signal_orchestrator.py](file:///d:/Atred/backend/app/core/signal_orchestrator.py) |
+| **Anti-Repaint Seragam** | Semua indikator, pola, rezim, backtest, dan forecast dihitung dari **candle yang sudah tutup** (`df_struct = df.iloc[:-1]`). Candle yang sedang berjalan hanya dipakai untuk harga live dan peringatan dini. | [signal_orchestrator.py](file:///d:/Atred/backend/app/core/signal_orchestrator.py) |
+| **Zero Synthetic Data Policy** | Jika koneksi ke bursa MEXC dan mirror-nya terputus, sistem **tidak pernah membuat harga palsu**. Sistem menyalakan *Circuit Breaker* `STALE_HALTED` dan memblokir sinyal trading. | [market_data.py](file:///d:/Atred/backend/app/services/market_data.py) |
+| **Mode WAIT / Selektivitas** | Jika kondisi pasar sedang *choppy* / acak atau berdekatan dengan dinding Support/Resistance timeframe besar, sistem memilih status `NEUTRAL / WAIT` daripada memaksa entry. | [quantitative.py](file:///d:/Atred/backend/app/core/quantitative.py) |
+| **Forecast Tidak Boleh Membalik Arah** | Mesin *Forward Forecast* tidak diizinkan membalik arah sinyal utama (`LONG` menjadi `SHORT` atau sebaliknya). Jika bertentangan, status diturunkan menjadi `CONFLICT_WAIT`. | [forecast.py](file:///d:/Atred/backend/app/core/forecast.py) |
+| **Persistensi SQLite WAL** | Riwayat *Open Interest* 24 jam, state sinyal aktif (*hysteresis*), dan jurnal evaluasi sinyal (*Signal Ledger*) disimpan di SQLite mode WAL agar tahan restart server. | [state_store.py](file:///d:/Atred/backend/app/core/state_store.py) |
+
+---
+
+## 3. STRUKTUR DIREKTORI PROYEK SECARA MENYELURUH
+
+```text
+d:/Atred/
+├── abouttred.md                        # Dokumentasi lengkap arsitektur & penjelasan file-per-file (file ini)
+├── README.md                           # Ringkasan awal proyek
+├── UI_UX_SPECIFICATION.md              # Panduan desain UI/UX
+├── start_platform.bat                  # Skrip Windows 1-klik untuk menyalakan backend + frontend
+│
+├── backend/                            # Seluruh logika server, API, kuantitatif, dan pengolah data
+│   ├── requirements.txt                # Daftar library Python yang dibutuhkan
+│   ├── run_backend.py                  # Skrip utama untuk menyalakan server FastAPI (port 8000)
+│   ├── scan_mexc_spot_drawdown.py      # Skrip CLI untuk menjalankan Spot Drawdown Scanner lewat terminal
+│   ├── test_api.py                     # File pengujian (test) endpoint API (tidak dipakai saat server jalan)
+│   ├── test_core.py                    # File pengujian fungsi inti kuantitatif
+│   ├── test_mexc_feed.py               # File pengujian feed data MEXC & circuit breaker
+│   ├── test_quant_v3.py                # File pengujian fitur Fase 2 & 3 (orderflow, regime, execution, similarity)
+│   ├── test_quant_upgrades.py          # File pengujian regresi & acceptance test suite v3.1
+│   ├── test_similarity.py              # File pengujian unit pipeline Historical Similarity
+│   │
+│   ├── cache/                          # Penyimpanan cache lokal otomatis
+│   │   ├── atred_state.db              # Database SQLite WAL (OI history, signal persistence, signal ledger)
+│   │   └── spot_scanner/               # Cache JSON candle harian/mingguan (*.json) untuk Spot Scanner
+│   ├── exports/                        # Hasil ekspor CSV dari Spot Drawdown Scanner (scan_YYYY-MM-DD.csv)
+│   │
+│   └── app/
+│       ├── main.py                     # Aplikasi utama FastAPI, CORS middleware, root & /health endpoint
+│       ├── api/
+│       │   ├── api_router.py           # Penggabung semua router API di bawah prefix /api
+│       │   └── routers/                # Endpoint-endpoint REST & WebSocket berdasarkan fitur
+│       │       ├── analysis.py         # Analisa mendalam 3-layer, AI query, test-key, dan ledger stats
+│       │       ├── chart_image_search.py # Upload screenshot chart TradingView (100% RAM-only)
+│       │       ├── crypto.py           # Daftar token utama & Draw-to-Search pattern scanner
+│       │       ├── derivatives.py      # Data khusus Layer 2 (Orderflow, OI, Funding, L2 Orderbook)
+│       │       ├── screener.py         # Two-Stage Screener, Correlation Matrix, & Catalyst Calendar
+│       │       ├── similarity.py       # Layer 3 Historical Similarity (K=30 & Wilcoxon/t-test)
+│       │       ├── spot_scanner.py     # Endpoint MEXC Spot Drawdown Scanner & unduh CSV
+│       │       └── ws.py               # WebSocket real-time price tick & volatility alert
+│       ├── core/                       # Otak inti aplikasi: konfigurasi, matematika, orkestrasi, state
+│       │   ├── config.py               # Pengaturan env, URL bursa, ambang fee/EV/stale data
+│       │   ├── forecast.py             # Forward Execution & Pullback Planner (6 fase pasar)
+│       │   ├── quantitative.py         # Engine indikator, trendline, SFP, ADX/Hurst, BTC Gate, TP/SL
+│       │   ├── signal_orchestrator.py  # Orkestrator tunggal (Single Source of Truth)
+│       │   └── state_store.py          # Pengelola database SQLite WAL (OI, histeresis, ledger)
+│       └── services/                   # Layanan pengambil data eksternal & pemroses domain spesifik
+│           ├── ai_summarizer.py        # Integrasi AI multi-provider + SSRF guard + heuristic fallback
+│           ├── chart_image_analyzer.py # Ekstraksi kurva & anotasi dari screenshot via OpenCV (RAM-only)
+│           ├── dev_analytics.py        # Metrik aktivitas GitHub developer + fallback estimasi
+│           ├── market_data.py          # Pengambil harga live & OHLCV (MEXC Contract/Spot + Mirror)
+│           ├── mexc_orderflow.py       # Kalkulator OBI 20-level, True Taker CVD, OI Matrix, Slippage
+│           ├── pattern_engine.py       # Detektor Double Bottom/Top, Triangle, Channel, & Candlestick
+│           ├── similarity_engine.py    # Pencocokan pola historis (Euclidean, Pearson, DTW) & uji statistik
+│           └── spot_drawdown_scanner.py # Pipeline 6 tahap scanner Spot drawdown 50–90% dari puncak
+│
+└── frontend/                           # Antarmuka web React + Vite + TailwindCSS + Lightweight Charts
+    ├── package.json
+    └── src/
+        ├── App.jsx                     # Definisi rute halaman utama aplikasi
+        ├── services/api.js             # Klien HTTP Axios & helper panggilan API ke backend
+        ├── context/                    # State global (MarketContext WebSocket & AIContext)
+        ├── pages/                      # Halaman utama (HomeOverview, HomeDashboard, CryptoDashboard, dll.)
+        └── components/                 # Komponen UI (TradingViewChart, panel analisa, widget, modal)
+```
+
+---
+
+## 4. ALUR KERJA SISTEM END-TO-END (DARI KLIK USER HINGGA HASIL ANALISA)
+
+Diagram berikut menggambarkan perjalanan satu permintaan saat user membuka halaman analisa koin (misal `BTC_USDT` timeframe `15m`):
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Trader as Trader (Browser)
-    participant UI as Frontend (AssetDetail.jsx & TradingViewChart.jsx)
-    participant Router as API Router (/api/analysis/{symbol})
+    actor User as Trader (Browser)
+    participant FE as Frontend (AssetDetail.jsx)
+    participant API as Router (analysis.py)
+    participant Orch as Signal Orchestrator (signal_orchestrator.py)
     participant Mkt as Market Data (market_data.py)
-    participant Quant as Quantitative Engine (quantitative.py)
-    participant OF as Orderflow Engine (mexc_orderflow.py)
-    participant FC as Forward Forecast Engine (forecast.py)
-    participant Cache as Signal Persistence Cache
+    participant OF as Orderflow (mexc_orderflow.py)
+    participant Quant as Quant Engine (quantitative.py)
+    participant Pat as Pattern Engine (pattern_engine.py)
+    participant FC as Forecast Engine (forecast.py)
+    participant DB as SQLite WAL (state_store.py)
 
-    Trader->>UI: Buka Halaman Koin (cth: BTC_USDT 15m)
-    UI->>Router: GET /api/analysis/BTC_USDT?period=15m
-    Router->>Mkt: fetch_ohlcv() & df_data_status()
-    Mkt-->>Router: Dataframe OHLCV (160 Bar) + Data Integrity (LIVE_OK)
-    
-    par Kalkulasi Paralel
-        Router->>Quant: RSI, ATR, MACD, BB, Stoch, Fibonacci, Regresi Trendline
-        Router->>OF: analyze_mexc_derivatives() (OBI, OI Regime, Fair Price)
+    User->>FE: Buka /analysis/BTC_USDT?period=15m
+    FE->>API: GET /api/analysis/BTC_USDT?period=15m
+    API->>Orch: evaluate_unified_market_setup()
+    Orch->>Mkt: fetch_ohlcv() & get_asset_overview()
+    Mkt-->>Orch: DataFrame OHLCV + status integritas (LIVE_OK / SPOT_FALLBACK / STALE_HALTED)
+
+    Note over Orch: Pisahkan candle closed (df_struct = df[:-1])<br/>agar hasil 100% Anti-Repaint
+
+    Orch->>OF: analyze_mexc_derivatives(df_struct)
+    OF->>DB: record_oi_sample() & get_oi_reference(4h)
+    OF-->>Orch: OBI 20-level, CVD, OI Regime, Funding, Max Zero-Slippage
+
+    Orch->>Quant: RSI, ATR, MACD, BB, Stoch, Fibonacci, MTF Context
+    Orch->>Pat: detect_chart_patterns(df_struct)
+    Pat-->>Orch: Pola Geometri, Trendlines, SFP, Candlestick
+    Orch->>DB: Cek signal_persistence (histeresis) & update open ledger
+    Orch->>Quant: determine_comprehensive_signal() (ADX+Hurst, BTC Gate, MTF)
+    Orch->>Quant: calculate_dynamic_tp_sl() (Structural SL, TP1/TP2, Bayesian EV)
+    Orch->>FC: forecast_next_move(df_struct)
+    alt Forecast searah & override_plan aktif
+        Orch->>FC: apply_forward_plan() (sempurnakan entry & target masa depan)
+    else Forecast berlawanan arah Layer 1+2
+        Orch->>FC: Turunkan status ke NEUTRAL (CONFLICT_WAIT)
     end
-    
-    Quant-->>Router: Indikator + SFP Stop-Hunt + Pola Geometri
-    OF-->>Router: Orderflow Metrics + Kapasitas No-Slippage
-    
-    Router->>Quant: determine_comprehensive_signal()
-    Note over Quant: Evaluasi Rezim Pasar (ADX + Hurst)<br/>Cek BTC Gate (Blokir Long jika BTC Dump)<br/>Skor Multi-Faktor (-100 s.d +100)
-    Quant-->>Router: Arah (LONG/SHORT), Confidence Score
-    
-    Router->>Cache: Cek _signal_persistence_cache (Hysteresis Check)
-    Note over Cache: Jaga stabilitas intra-candle<br/>Lepas hanya jika SL/TP kena atau Reversal kuat
-    
-    Router->>Quant: calculate_dynamic_tp_sl()
-    Quant-->>Router: Base Plan (Entry Zone, Protected SL, TP1, TP2)
-    
-    Router->>FC: forecast_next_move()
-    Note over FC: Ukur 40 Bar Impulse Leg<br/>Deteksi Kejenuhan (RSI, Jarak EMA, Wick %)<br/>Cek apakah target lama sudah tersentuh (Stale Check)
-    FC-->>Router: Forward Plan (Skenario Utama, Skenario Alternatif, % Probabilitas)
-    
-    alt Jika Rencana Lama Kadaluwarsa / Pasar di Fase Impulse Baru
-        Router->>FC: apply_forward_plan()
-        Note over Router: Ganti rencana ke masa depan!<br/>Hitung ulang RR, Net EV & Safe Leverage
-    end
-    
-    Router->>Quant: calculate_signal_summary_and_backtest()
-    Router-->>UI: Response JSON Lengkap (execution_plan, forecast, ohlcv, indicators)
-    
-    UI->>UI: Render TradingViewChart (4 Garis Klasik + Badges Anti-Tabrakan)
-    UI->>UI: Render SignalSummaryPanel (Prediksi Area Ungu + Kartu Eksekusi)
+
+    Orch->>DB: Simpan signal_persistence & catat ke signal_ledger jika EXECUTABLE_HIGH_EDGE
+    Orch-->>API: Bundel JSON terverifikasi lengkap
+    API->>API: Tambahkan GitHub metrics & ringkasan AI (jika light=false)
+    API-->>FE: Kirim JSON lengkap ke browser
+    FE->>User: Tampilkan Chart TradingView, Garis Entry/SL/TP, & Panel Analisa
 ```
 
 ---
 
-## 3. DEEP-DIVE: ENGINE ANALISA TEKNIKAL KUANTITATIF (`quantitative.py`)
+## 5. DOKUMENTASI BACKEND TERPERINCI — FILE PER FILE
 
-File `backend/app/core/quantitative.py` (1.731 baris kode) adalah jantung kalkulasi matematis ATRED. Berikut adalah bedah algoritma utamanya:
-
-### 3.1. Algoritma Deteksi Pivot Ekstrem & Regresi Trendline Bebas Outlier
-- **Ekstraksi Pivot Dinamis (`detect_pivots`):**
-  Menggunakan fungsi `scipy.signal.find_peaks` dengan jarak minimum `distance = max(3, len(df) // 25)`. Mengidentifikasi puncak lokal (*high peaks*) dan lembah lokal (*low peaks*) yang signifikan.
-- **Pembersihan Outlier Sumbu Panjang (`_robust_line_fit`):**
-  Garis tren konvensional sering rusak karena satu candle berekor panjang (*flash spike*). ATRED menghitung jarak residual setiap titik terhadap garis regresi linier `np.polyfit(x, y, 1)`:
-  $$\text{Residual}_i = |y_i - (\text{slope} \cdot x_i + \text{intercept})|$$
-  Jika $\text{Residual}_i > 1.8 \times \text{ATR}$, titik tersebut **dibuang sebagai anomali manipulasi**, dan garis diregresi ulang dengan titik-titik yang valid.
-- **Garis Saluran Sejajar (`calculate_trendlines`):**
-  Menghasilkan koordinat garis atas (*upper resistance*) dan garis bawah (*lower support*) yang digambar langsung di kanvas grafik.
+Bagian ini menjelaskan seluruh file di dalam folder `backend/` satu per satu agar mudah dipelajari, dirawat, atau dimodifikasi.
 
 ---
 
-### 3.2. Indikator Standar Industri & Stochastic Slow PineScript (14, 3, 3)
-Kalkulasi indikator di ATRED dipastikan 100% identik dengan formula TradingView / PineScript:
-- **RSI (Wilder's Smoothing):** Menggunakan eksponensial moving average Wilder pada gain dan loss 14 periode.
-- **ATR (Average True Range 14):** 
-  $$\text{TR} = \max(\text{High} - \text{Low}, |\text{High} - \text{Close}_{\text{prev}}|, |\text{Low} - \text{Close}_{\text{prev}}|)$$
-  ATR digunakan sebagai satuan volatilitas universal dalam menentukan jarak Stop Loss dan Take Profit.
-- **Stochastic Slow (14, 3, 3):**
-  Dihitung dalam fungsi `calculate_stochastic` dan `analyze_stochastic`:
-  1. $\text{Raw } \%K = \frac{\text{Close} - \text{LowestLow}_{14}}{\text{HighestHigh}_{14} - \text{LowestLow}_{14}} \times 100$
-  2. $\%K = \text{SMA}(\text{Raw } \%K, 3)$
-  3. $\%D = \text{SMA}(\%K, 3)$
-  Status bias ditentukan: `STRONG_BULLISH` jika $\%K > \%D$ dan $\%K < 30$; `STRONG_BEARISH` jika $\%K < \%D$ dan $\%K > 70$.
+### 5.1. File Root Backend (`backend/`)
+
+#### 1. [`backend/requirements.txt`](file:///d:/Atred/backend/requirements.txt)
+- **Fungsi:** Daftar dependensi library Python yang harus diinstal sebelum backend dijalankan (`pip install -r requirements.txt`).
+- **Library utama di dalamnya:**
+  - `fastapi`, `uvicorn`, `pydantic`, `python-multipart` — Web server API asinkron & parsing upload form/gambar.
+  - `pandas`, `numpy`, `scipy` — Komputasi matriks, statistik (Wilcoxon/t-test), dan deteksi puncak (`find_peaks`).
+  - `httpx`, `websockets` — Klien HTTP berkinerja tinggi (connection pooling) ke API MEXC & AI provider.
+  - `opencv-python`, `pillow` — Pemrosesan gambar di RAM untuk fitur upload screenshot TradingView.
+  - `python-dotenv`, `yfinance` — Pembacaan file `.env` dan library pendukung.
+
+#### 2. [`backend/run_backend.py`](file:///d:/Atred/backend/run_backend.py)
+- **Fungsi:** Pintu eksekusi utama untuk menjalankan server backend di lingkungan lokal.
+- **Cara kerja:** Memanggil `uvicorn.run("app.main:app", host="127.0.0.1", port=8000, reload=True)`. Dengan `reload=True`, server otomatis restart setiap kali ada perubahan file Python.
+
+#### 3. [`backend/scan_mexc_spot_drawdown.py`](file:///d:/Atred/backend/scan_mexc_spot_drawdown.py)
+- **Fungsi:** Skrip baris perintah (*CLI Runner*) untuk menjalankan pemindai koin Spot yang sedang turun 50%–90% dari puncak siklus tanpa harus membuka browser.
+- **Cara kerja:** Menggunakan `argparse` untuk menerima opsi `--min-vol`, `--min-dd`, `--max-dd`, `--tf` (`1d`/`1w`), `--max-coins`, dan `--no-cache`, lalu memanggil `run_mexc_spot_drawdown_scan()` dari `app/services/spot_drawdown_scanner.py`, mencetak tabel hasil ke terminal, dan menyimpan laporan ke `backend/exports/scan_YYYY-MM-DD.csv`.
+
+#### 4. File-File Pengujian (`backend/test_*.py`)
+File berawalan `test_` adalah **skrip pengujian otomatis/manual** untuk memverifikasi keakuratan kode saat pengembangan. **File-file ini tidak ikut dijalankan oleh server `run_backend.py` saat aplikasi hidup**, namun penting untuk regresi dan pengecekan kualitas kode:
+- [`backend/test_core.py`](file:///d:/Atred/backend/test_core.py): Menguji fungsi matematika dasar di `quantitative.py`, `pattern_engine.py`, `market_data.py`, dan `dev_analytics.py` (RSI, ATR, volume anomaly, deteksi pola, TP/SL Bullish & Bearish, serta Dev Score).
+- [`backend/test_api.py`](file:///d:/Atred/backend/test_api.py): Menguji endpoint REST API menggunakan `FastAPI TestClient` (catatan: di dalamnya masih ada beberapa rute lama dari versi awal sebelum v3.0 seperti `/api/stocks/...` dan `/api/forex/...` selain rute aktif `/health`, `/api/screener`, `/api/crypto/tokens`, `/api/analysis/...`).
+- [`backend/test_mexc_feed.py`](file:///d:/Atred/backend/test_mexc_feed.py): Menguji integrasi data MEXC Fase 1 — normalisasi simbol (`resolve_symbol`), daftar `DEFAULT_ASSETS`, `fetch_live_quote`, `fetch_ohlcv`, dan status circuit breaker (`LIVE_OK` vs `STALE_HALTED`).
+- [`backend/test_quant_v3.py`](file:///d:/Atred/backend/test_quant_v3.py): Menguji modul Fase 2 & 3 — orderflow L2 (`analyze_mexc_derivatives`), regime + BTC Gate, execution plan (0% maker fee, Fair Price SL, Net EV, Half-Kelly), dan signifikansi statistik Layer 3 (`compute_statistical_significance`).
+- [`backend/test_quant_upgrades.py`](file:///d:/Atred/backend/test_quant_upgrades.py): **Suite uji regresi & acceptance terlengkap (v3.1)** menggunakan SQLite sementara (`ATRED_STATE_DB_PATH`). Memverifikasi 6 KPI utama: DTW *shift-invariance*, kalibrasi Hurst pada 1.000 simulasi GBM, *signal parity* 0% split-brain antara Screener/Terminal/AI, *anti-repaint*, mode WAIT/konflik forecast, SL struktural, True Taker CVD, dan SSRF guard.
+- [`backend/test_similarity.py`](file:///d:/Atred/backend/test_similarity.py): Unit test khusus pipeline `similarity_engine.py` (skor `_zscore_euclidean`, `_pearson_similarity`, `_dtw_distance`, multi-probe consensus, dan struktur *forward distribution*).
 
 ---
 
-### 3.3. Swing Failure Pattern (SFP) & Stop-Hunt Detector
-Diimplementasikan dalam fungsi `detect_sfp_stop_hunt(df, lookback=35)`:
-- **Bullish SFP (Indikasi Beli / Jebakan Penjual):**
-  Harga terendah candle saat ini menembus di bawah Swing Low sebelumnya ($\text{Low}_t < \text{SwingLow}_{\text{prev}}$), **tetapi harga penutupan berhasil kembali di atas level tersebut** ($\text{Close}_t > \text{SwingLow}_{\text{prev}}$) disertai sumbu bawah panjang ($\text{LowerWick}_t \ge 0.45 \times \text{Range}_t$) dan lonjakan volume.
-- **Bearish SFP (Indikasi Jual / Upthrust Likuiditas):**
-  Harga tertinggi candle saat ini menembus di atas Swing High sebelumnya, tetapi penutupan candle kembali di bawah Swing High disertai sumbu atas panjang ($\text{UpperWick}_t \ge 0.45 \times \text{Range}_t$).
-- **Bobot Skor:** SFP memberikan dorongan instan **+35 poin (Bullish)** atau **-35 poin (Bearish)** pada skor konsensus arah.
+### 5.2. Entry Point & Registrasi Router (`backend/app/` & `backend/app/api/`)
+
+#### 5. [`backend/app/main.py`](file:///d:/Atred/backend/app/main.py)
+- **Fungsi:** Titik masuk utama aplikasi web **FastAPI**.
+- **Isi utama:**
+  - Menginisialisasi objek `app = FastAPI(...)` dengan judul dan deskripsi dari `settings`.
+  - Memasang `CORSMiddleware` agar frontend Vite (`localhost:5173`, `3000`, `4173`, atau sesuai env `CORS_ORIGINS`) diizinkan mengakses backend.
+  - Mendaftarkan `api_router` di bawah prefix `/api`.
+  - Menyediakan endpoint `GET /` (informasi status API & daftar endpoint utama) dan `GET /health` (`{"status": "ok", "engine": "atred-mexc-quant-v3.0"}`).
+
+#### 6. [`backend/app/api/api_router.py`](file:///d:/Atred/backend/app/api/api_router.py)
+- **Fungsi:** Pusat penggabung (*aggregator*) seluruh sub-router fitur agar kode endpoint tetap rapi dan modular.
+- **Router yang didaftarkan:** `crypto.router`, `screener.router`, `analysis.router`, `similarity.router`, `derivatives.router`, `ws.router`, `spot_scanner.router`, dan `chart_image_search.router`.
 
 ---
 
-### 3.4. Detektor Rezim Pasar Adaptif: ADX(14) & Hurst Exponent
-Diimplementasikan dalam `detect_market_regime(df)`:
-Untuk mengatasi kegagalan indikator teknikal (misal: RSI terus overbought saat tren sangat kuat, atau Moving Average sering false breakout saat sideways), sistem menghitung:
-1. **ADX 14 & Directional Movement (+DI, -DI):** Mengukur kekuatan tren.
-2. **Hurst Exponent ($H$):** Mengukur persistensi deret waktu melalui analisis Rescaled Range ($R/S$).
-   - $H > 0.55$: Pasar bersifat persisten / *trending*.
-   - $H < 0.45$: Pasar bersifat mean-reverting / *ranging*.
+### 5.3. API Routers — Pintu Masuk Request (`backend/app/api/routers/`)
 
-**Adaptasi Bobot Rezim Pasar:**
-- **Rezim `TRENDING` ($ADX > 25$ & $H > 0.55$):**
-  Bobot 70% Trend-Following (EMA, Pola Kanal, Breakout), Bobot 30% Oscillator.
-  *Kritikal:* Sistem **mematikan sinyal counter-trend oscillator** (`disable_counter_trend_oscillator = True`). Trader tidak akan disuruh Short hanya karena RSI jenuh saat tren naik kuat!
-- **Rezim `MEAN_REVERTING` ($ADX < 20$ atau $H < 0.45$):**
-  Bobot 75% Oscillator & SFP, Bobot 25% Trend. Sistem memprioritaskan pembalikan arah di level ekstrem Bollinger Bands dan Fibonacci.
-- **Rezim `TRANSITIONAL`:**
-  Bobot seimbang 50% Trend / 50% Oscillator.
+Setiap file di folder ini bertugas menerima permintaan HTTP/WebSocket dari frontend, memvalidasi parameter, menjalankan tugas berat di thread terpisah (`asyncio.to_thread`) agar event loop FastAPI tidak macet, lalu mengembalikan JSON.
 
----
+#### 7. [`backend/app/api/routers/analysis.py`](file:///d:/Atred/backend/app/api/routers/analysis.py)
+- **Fungsi:** Menangani halaman **3-Layer Deep Analysis**, pengelolaan penyedia AI, dan statistik performa sinyal.
+- **Komponen & Endpoint penting:**
+  - `GET /api/analysis/{symbol}`: Memanggil `evaluate_unified_market_setup()` (*Single Source of Truth*). Mendukung parameter `light=true` (untuk refresh chart cepat tanpa memanggil ulang AI & GitHub) dan `market_type` (`future` / `spot`). Mengonversi OHLCV, trendline, dan liquidity pool ke format siap-render TradingView chart, serta menjalankan 5 panggilan `generate_ai_analysis` (`overview`, `scalping`, `swing`, `investing`, `scenarios`) secara paralel saat `light=false`.
+  - `_build_htf_technical_view()`: Menyediakan konteks timeframe lebih tinggi (`4h` untuk mode *Swing* dan `1d` untuk mode *Investing*) agar AI tidak salah memakai ATR 15 menit untuk rencana jangka menengah/panjang.
+  - `POST /api/analysis/{symbol}/ai-query`: Mengambil bundel analisis yang sama persis dengan terminal, lalu mengirimkannya ke `generate_ai_analysis()` untuk menjawab query/mode spesifik trader beserta `execution_snapshot` untuk verifikasi parity.
+  - `GET /api/analysis/ai/providers`, `POST /api/analysis/ai/test-key`, `POST /api/analysis/ai/models`: Menyediakan daftar provider AI, mengetes validitas API Key pengguna, dan mengambil daftar model dari server provider.
+  - `GET /api/analysis/ledger/stats`: Mengembalikan statistik evaluasi out-of-sample dari SQLite Signal Ledger (Win Rate, Avg PnL, Brier Score).
 
-### 3.5. BTC Macro Gatekeeper & Relative Strength Alt/BTC
-Diimplementasikan dalam `check_btc_gate(df, symbol)`:
-Bitcoin adalah indeks pasar utama kripto. Membeli altcoin saat Bitcoin sedang ambruk adalah bunuh diri portofolio:
-1. Sistem mengambil data candle 1 Jam `BTC_USDT` secara real-time (di-cache 30 detik).
-2. Menghitung **Relative Strength Altcoin terhadap BTC** dalam 12 bar terakhir:
-   $$\text{RS}_{\text{Alt/BTC}} = \text{Return}_{12}(\text{Alt}) - \text{Return}_{12}(\text{BTC})$$
-3. **Logika Proteksi:**
-   Jika BTC sedang mengalami dump keras ($\text{Return}_{1\text{h}} < -1.5\%$ atau $\text{Return}_{12\text{bar}} < -3.5\%$ dan $\text{Close} < \text{EMA}_{20}$):
-   - Jika $\text{RS}_{\text{Alt/BTC}} > +2.0\%$: Berstatus `PASS_DECOUPLED_LEADER` (Koin sangat kuat dan bergerak independen, Long diizinkan).
-   - Selain itu: Berstatus **`BLOCKED_BY_BTC_DUMP`**. Sistem **memblokir seluruh sinyal LONG** pada altcoin tersebut dan memotong skor keyakinan sebanyak 20 poin.
+#### 8. [`backend/app/api/routers/screener.py`](file:///d:/Atred/backend/app/api/routers/screener.py)
+- **Fungsi:** Menangani **Two-Stage MEXC Screener**, Matriks Korelasi, dan Kalender Katalis Kripto.
+- **Cara kerja & Endpoint:**
+  - `GET /api/screener`:
+    - **Stage 1 (`_select_stage1_funnel_candidates`):** Mengambil ratusan ticker MEXC, lalu menyaring menjadi ~24 kandidat teratas berdasarkan gabungan log-volume USDT, pergerakan harga 24 jam, dan anomalinya *funding rate* (selalu menyertakan 12 koin mayor utama seperti `BTC_USDT`, `ETH_USDT`, `SOL_USDT`, dll.).
+    - **Stage 2 (`_process_asset`):** Memindai kandidat secara paralel memakai `ThreadPoolExecutor` dan memanggil `evaluate_unified_market_setup()` + `compute_similarity(..., summary_only=True)`, lalu menghitung **Opportunity Score (0–99)** dan filter tab strategi (`all`, `squeeze`, `sfp`, `high_ev`). Hasil di-cache 30 detik.
+  - `GET /api/screener/correlation-matrix`: Menghitung matriks korelasi Pearson real-time antar 8 aset utama + status *Relative Strength* terhadap BTC (`BENCHMARK_INDEX`, `DECOUPLED_STRONG_LEADER`, `OUTPERFORMING_BTC`, `LAGGING_WEAK`, `BETA_FOLLOWER`). Di-cache 45 detik.
+  - `GET /api/screener/catalyst-calendar`: Menghitung mundur waktu settlement Funding Rate MEXC 8-jaman (`00:00`, `08:00`, `16:00 UTC`) dan menampilkan jadwal katalis pasar harian/mingguan.
 
----
+#### 9. [`backend/app/api/routers/crypto.py`](file:///d:/Atred/backend/app/api/routers/crypto.py)
+- **Fungsi:** Menangani halaman **Crypto Explorer** dan fitur **Draw-to-Search Pattern Matching**.
+- **Isi utama:**
+  - `get_dynamic_top40_mexc_symbols()`: Mengambil 40 simbol kripto paling likuid di MEXC (mengutamakan `DASHBOARD_TOKENS` ditambah koin dengan volume 24 jam tertinggi).
+  - `GET /api/crypto/tokens`: Mengambil ringkasan pasar 16 token utama lengkap dengan kategori (`l1`, `meme`, `ai`, `defi`), data spread/funding/OI, dan metrik GitHub developer.
+  - `POST /api/crypto/pattern-search`: Menerima titik gambar tangan user (`points` minimal 3 titik), mengubahnya menjadi kurva 60 titik (`extract_probe_from_points`), mengklasifikasikan nama polanya (`classify_pattern_shape`), lalu memindai Top-40 koin MEXC pada timeframe `auto` (`15m`, `1h`, `4h`) atau timeframe manual.
 
-### 3.6. Sistem Penilaian Multi-Faktor Komprehensif (-100 s.d +100)
-Diimplementasikan dalam `determine_comprehensive_signal`:
-Menggabungkan seluruh faktor menjadi satu skor konsensus terpadu:
-- **Pola Geometri**: $\pm 25$ hingga $\pm 35$ poin.
-- **Struktur Rerata Bergerak (EMA 20 vs EMA 50)**: $\pm 15$ hingga $\pm 28$ poin.
-- **MACD Histogram**: $\pm 12$ poin.
-- **Struktur Fibonacci Impulse**: $\pm 15$ poin.
-- **Osilator Momentum (RSI + Stoch 14 3 3)**: $\pm 12$ hingga $\pm 24$ poin.
-- **Swing Failure Pattern (SFP)**: $\pm 35$ poin.
-- **Candlestick Reversal Formations**: $\pm 10$ poin.
-- **Orderflow Imbalance (Layer 2)**: Bobot tambahan $\pm 25\%$.
+#### 10. [`backend/app/api/routers/derivatives.py`](file:///d:/Atred/backend/app/api/routers/derivatives.py)
+- **Fungsi:** Endpoint khusus untuk mengambil data **Layer 2 (Derivatif & Orderflow MEXC)** secara terpisah.
+- **Endpoint:**
+  - `GET /api/derivatives/{symbol}`: Mengembalikan Funding Rate, OI Matrix, 20-Level OBI, CVD, deviasi Fair vs Last Price, dan kapasitas transaksi *Zero-Slippage*.
+  - `GET /api/derivatives/{symbol}/orderbook`: Mengembalikan snapshot antrean Bids & Asks (5–50 level) untuk visualisasi kedalaman orderbook.
 
-**Klasifikasi Akhir:**
-- $\text{Score} \le -40$: `Strong Bearish` (Arah: SHORT)
-- $-40 < \text{Score} \le -12$: `Bearish` (Arah: SHORT)
-- $-11 \le \text{Score} \le +11$: `Neutral Zone` (Ditentukan oleh orientasi tren makro EMA 20 vs EMA 50 untuk mencegah pembalikan sinyal liar)
-- $+12 \le \text{Score} < +40$: `Bullish` (Arah: LONG)
-- $\text{Score} \ge +40$: `Strong Bullish` (Arah: LONG)
+#### 11. [`backend/app/api/routers/similarity.py`](file:///d:/Atred/backend/app/api/routers/similarity.py)
+- **Fungsi:** Endpoint khusus **Layer 3 (Historical Similarity Engine)**.
+- **Endpoint:**
+  - `GET /api/analysis/{symbol}/similarity`: Menarik hingga 800 candle historis, menjalankan `compute_similarity(..., top_k=30, min_separation=12)`, lalu mengembalikan daftar segmen analog historis, kurva distribusi forward return, dan kesimpulan statistik (`p_value`, `is_statistically_significant`, `win_rate_pct`, `recommendation`). Dilengkapi cache memori 60 detik.
 
----
+#### 12. [`backend/app/api/routers/spot_scanner.py`](file:///d:/Atred/backend/app/api/routers/spot_scanner.py)
+- **Fungsi:** Endpoint API untuk **MEXC Spot Drawdown Scanner (50–90% dari Peak)**.
+- **Endpoint:**
+  - `GET /api/spot-scanner`: Menjalankan pipeline 6 tahap `run_mexc_spot_drawdown_scan()` dengan filter `min_volume_usdt`, `min_drawdown_pct`, `max_drawdown_pct`, `timeframe` (`1d`/`1w`), `max_coins`, dan `force_refresh`.
+  - `GET /api/spot-scanner/download-csv`: Mengunduh hasil scan dalam bentuk file CSV dari `backend/exports/` (default file terbaru).
 
-## 4. FORWARD FORECAST ENGINE: PREDIKSI MASA DEPAN & SOLUSI SINYAL BASI (`forecast.py`)
+#### 13. [`backend/app/api/routers/chart_image_search.py`](file:///d:/Atred/backend/app/api/routers/chart_image_search.py)
+- **Fungsi:** Endpoint upload screenshot chart TradingView (**100% Ephemeral RAM-Only**).
+- **Cara kerja (`POST /api/chart-image-search`):**
+  - Menerima upload file gambar maksimal 10 MB (`png`, `jpg`, `jpeg`, `webp`, `bmp`), catatan opsional, koordinat crop opsional, dan API Key AI opsional.
+  - Memanggil `analyze_tradingview_chart_image_in_memory()` untuk mengekstrak kurva harga dan anotasi analisa di memori.
+  - Jika user menyertakan kunci AI multimodal (`gemini` / `openai`), menjalankan `_optional_ai_vision_enrich()`.
+  - **Langsung menghapus bytes gambar dari RAM** (`raw_bytes = b""; del raw_bytes`) sebelum memindai Top-40 koin MEXC.
+  - Menilai setiap koin dengan bobot gabungan: **60% kemiripan bentuk chart + 40% kemiripan hasil analisa teknikal**.
 
-File `backend/app/core/forecast.py` (713 baris kode) diciptakan untuk memecahkan kelemahan mendasar pada sistem trading otomatis konvensional: **sinyal yang menunjuk ke fase yang sudah selesai**.
-
-### 4.1. Anatomi Masalah Sinyal Ketinggalan Zaman (*Stale Signal*)
-Perhatikan skenario nyata di pasar:
-1. Sebuah koin melonjak (*pump*) vertikal sebesar 25% dalam 3 candle terakhir hingga menyentuh harga $0.0829$.
-2. Engine trading konvensional yang kaku mengevaluasi rentang swing 45 candle ke belakang:
-   - Swing low berada di $0.0650$ (terjadi 20 candle lalu).
-   - Swing high berada di $0.0829$ (candle saat ini).
-3. Engine lama kemudian menyimpulkan: *"Sinyal Long! Entry di 0.0720, Take Profit di 0.0829."*
-4. **Masalah Besar:** Harga saat ini **sudah berada di 0.0829!** Pengguna diperintahkan membeli di harga yang sudah lewat dengan target TP yang sudah disentuh! Jika pengguna memaksakan beli sekarang, pengguna membeli tepat di puncak sebelum harga terkoreksi tajam.
+#### 14. [`backend/app/api/routers/ws.py`](file:///d:/Atred/backend/app/api/routers/ws.py)
+- **Fungsi:** Layanan **WebSocket Real-Time Streaming** (`/api/ws/ticks`).
+- **Cara kerja:**
+  - Saat browser terhubung, server langsung mengirim `CONNECTION_ESTABLISHED` berisi snapshot awal 10 aset utama.
+  - Klien dapat mengirim pesan JSON berisi `symbol` dan `market_type` agar server memprioritaskan `force_fresh=True` untuk koin yang sedang dibuka user di chart.
+  - Setiap ~0.75 detik, `get_current_real_tick()` mengirim tick harga asli (`price`, `fairPrice`, `indexPrice`, `fundingRate`, `openInterest`, `data_status`, `is_tradable`) tanpa tick buatan.
+  - Jika perubahan 24 jam $\ge 4\%$ dan aset valid (`is_tradable=True`), server otomatis memancarkan event `ALERT` (`MEXC_VOLATILITY_MOVE`) dengan cooldown 120 detik per simbol.
 
 ---
 
-### 4.2. Pengukuran Leg Impulse & Skor Kejenuhan Nyata (*Exhaustion Scoring*)
-Fungsi `forecast_next_move(df, base_direction, base_plan, timeframe, horizon_bars=12)` membedah anatomi pergerakan terkini:
-1. **Identifikasi Leg Impulse Terakhir (40 Bar Terakhir Termasuk Live Candle):**
-   - Menemukan titik awal absolut (`start_price`) dan titik ekstrem terbaru (`end_price`).
-   - Menghitung rentang impulse $\text{Leg} = |\text{end\_price} - \text{start\_price}|$ dalam kelipatan normal ATR (`leg_atr`).
-   - Menghitung seberapa jauh harga telah melakukan retracement sejak puncak (`retrace_now`).
-2. **Evaluasi Titik Jenuh Kuantitatif (Exhaustion Points):**
-   - Jarak Harga dari EMA 20: Jika harga berjarak $\ge 3\times$ ATR dari EMA 20 $\rightarrow$ +2.0 poin reversal (Overextended).
-   - RSI 14 Ekstrem: Jika RSI $\ge 75$ (setelah pump) atau $\le 25$ (setelah dump) $\rightarrow$ +2.0 poin reversal.
-   - Stochastic %K Ekstrem: Jika %K $\ge 85$ $\rightarrow$ +1.5 poin reversal.
-   - Klimaks Volume: Jika volume 3 candle terakhir $\ge 2.5\times$ rata-rata volume $\rightarrow$ +1.0 poin reversal.
-   - Sumbu Penolakan (*Rejection Wick*): Jika sumbu atas (setelah pump) $\ge 40\%$ dari total range lilin $\rightarrow$ +1.5 poin reversal.
-   - Divergensi RSI Bearish/Bullish $\rightarrow$ +2.0 poin reversal.
-3. **Pemeriksaan Statistik Base-Rate Historis Koin:**
-   Melakukan simulasi cepat pada data historis koin itu sendiri: setiap kali terjadi impulse $\ge 3\times$ ATR dengan RSI ekstrem, apa yang terjadi lebih dulu dalam 12 candle ke depan: koreksi Fibonacci 0.382 atau ekspansi lanjutan? Probabilitas empiris ini diintegrasikan ke skor reversal.
+### 5.4. Core Engine — Otak Matematika & Orkestrasi (`backend/app/core/`)
+
+#### 15. [`backend/app/core/config.py`](file:///d:/Atred/backend/app/core/config.py)
+- **Fungsi:** Pusat konfigurasi sistem berbasis `pydantic_settings.BaseSettings` (membaca file `.env` jika ada).
+- **Konfigurasi utama yang disimpan:**
+  - Identitas & CORS (`PROJECT_NAME`, `VERSION`, `API_V1_STR`, `BACKEND_CORS_ORIGINS`).
+  - Endpoint Bursa: `MEXC_CONTRACT_BASE_URL`, `MEXC_SPOT_BASE_URL`, `LIVE_CRYPTO_MIRROR_URL`, `MEXC_WS_URL`.
+  - Parameter Eksekusi & Keamanan: `MEXC_MAKER_FEE_PCT` (`0.00%`), `MEXC_TAKER_FEE_PCT` (`0.02%`), `STALE_DATA_THRESHOLD_SECONDS` (`60` detik), `MAX_FAIR_LAST_DEVIATION_PCT` (`0.25%`), `MIN_NET_EV_PCT` (`0.15%`), `MIN_NET_RR` (`1.50`).
+  - Kunci API Opsional: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `GROQ_API_KEY`, `DEFAULT_AI_PROVIDER`, `DEFAULT_AI_MODEL`, `GITHUB_TOKEN`.
+
+#### 16. [`backend/app/core/signal_orchestrator.py`](file:///d:/Atred/backend/app/core/signal_orchestrator.py)
+- **Fungsi:** **Orkestrator Tunggal (Single Source of Truth)** yang menyatukan seluruh modul analisa agar hasil di Screener, Quant Terminal, dan AI Analyst selalu identik 100%.
+- **Alur 15 langkah dalam `evaluate_unified_market_setup()`:**
+  1. Menarik data OHLCV (`fetch_ohlcv`) dan ringkasan harga live (`get_asset_overview`), lalu menyinkronkan harga live hanya ke candle terakhir yang sedang berjalan.
+  2. Membentuk `df_struct = df.iloc[:-1]` (**Anti-Repaint**) sehingga seluruh indikator, pola, backtest, dan forecast hanya melihat candle yang sudah sah tutup.
+  3. Menghitung Layer 2 (`analyze_mexc_derivatives`) pada `df_struct`.
+  4. Menghitung RSI, ATR, MACD, Bollinger Bands, Volume Anomaly, Pola Chart, Stochastic, dan Fibonacci.
+  5. Menganalisis konteks *Multi-Timeframe* (`analyze_mtf_context`).
+  6. Mengevaluasi *Signal Ledger* terbuka & membaca state histeresis dari SQLite (`get_persisted_signal`).
+  7. Menentukan arah sinyal komprehensif (`determine_comprehensive_signal`).
+  8. Menghitung zona target S/R (`calculate_target_zones`) sebelum penentuan TP1/TP2.
+  9. Menjalankan pra-backtest walk-forward + menggabungkannya dengan analog Layer 3 untuk kalibrasi probabilitas empiris (*Bayesian Shrinkage*).
+  10. Menyusun rencana eksekusi Entry, Protected SL, TP1/TP2, Net EV, dan Half-Kelly (`calculate_dynamic_tp_sl`).
+  11. Menjalankan `forecast_next_move()` dan `apply_forward_plan()` (menghaluskan entry/target jika searah, atau menurunkan ke `CONFLICT_WAIT` jika berlawanan).
+  12. Menambahkan peringatan dini (`early_invalidation_warning`) jika pergerakan live intra-candle menyentuh SL.
+  13. Menegakkan *Circuit Breaker* (`HALTED_DATA_STALE` / `BLOCKED_BY_BTC_DUMP`).
+  14. Menyimpan state histeresis dan mencatat sinyal `EXECUTABLE_HIGH_EDGE` ke `signal_ledger`.
+  15. Mengembalikan bundel data lengkap beserta cache singkat 5 detik (`_unified_snapshot_cache`).
+
+#### 17. [`backend/app/core/quantitative.py`](file:///d:/Atred/backend/app/core/quantitative.py)
+- **Fungsi:** Jantung komputasi teknikal kuantitatif ATRED (2.556 baris kode, murni `numpy` / `pandas` / `scipy`).
+- **Kelompok fungsi utama di dalamnya:**
+  - **Indikator Klasik & Utilitas:** `calculate_sma`, `calculate_ema`, `calculate_rsi` (Wilder smoothing), `calculate_atr`, `calculate_macd`, `calculate_bollinger_bands`, `calculate_stochastic` & `analyze_stochastic` (14, 3, 3), `check_volume_anomaly`, dan `_dec` (penentu jumlah angka desimal dinamis).
+  - **Trendline Tahan Outlier (`detect_pivots`, `_robust_line_fit`, `calculate_trendlines`):** Mendeteksi pivot dengan `scipy.signal.find_peaks`, lalu membuang outlier ekor panjang (*flash spike*) yang menyimpang $> 1.8 \times \text{ATR}$ dengan regresi iteratif agar garis tren tidak miring karena manipulasi sumbu.
+  - **Stop-Hunt Detector (`detect_sfp_stop_hunt`):** Mendeteksi *Swing Failure Pattern* ketika harga menyapu likuiditas di bawah Swing Low / di atas Swing High lalu ditutup kembali di dalam rentang disertai ekor panjang dan lonjakan volume.
+  - **Detektor Rezim Pasar (`calculate_adx`, `calculate_hurst_exponent`, `detect_market_regime`):** Menggabungkan ADX(14) dan Hurst Exponent (dengan koreksi ekspektasi Anis-Lloyd) untuk mengklasifikasikan pasar ke `TRENDING`, `MEAN_REVERTING`, atau `TRANSITIONAL`, serta menyesuaikan bobot tren vs osilator (mematikan sinyal *counter-trend* osilator saat tren kuat).
+  - **Filter Makro & Multi-Timeframe (`check_btc_gate`, `analyze_mtf_context`):**
+    - `check_btc_gate()`: Memblokir sinyal `LONG` pada altcoin saat `BTC_USDT` sedang dump tajam, kecuali altcoin tersebut terbukti *decoupled leader* ($\text{RS}_{\text{Alt/BTC}} > +2.0\%$).
+    - `analyze_mtf_context()`: Memeriksa tren & dinding S/R pada timeframe lebih tinggi (misal `1h`/`4h` untuk chart `15m`) dan memberi veto `WAIT_BREAKOUT_RETEST` jika harga menabrak dinding HTF ($< 0.8 \times \text{ATR}$).
+  - **Target & Backtest (`calculate_fibonacci`, `calculate_target_zones`, `calculate_signal_summary_and_backtest`, `build_confluence`):** Menghitung level retracement/extension Fibonacci, klaster S/R, ringkasan konfluensi, dan *walk-forward backtest*.
+  - **Gerbang Keputusan & Eksekusi (`determine_comprehensive_signal`, `_detect_signal_circles`, `calculate_dynamic_tp_sl`):**
+    - Memisahkan skor sinyal objektif (`signal_strength`) dan mengaktifkan mode `NEUTRAL / WAIT` bila syarat konfluensi tidak terpenuhi atau harga berada di area tengah rezim *mean-reverting*.
+    - Menempatkan Protected SL berbasis struktur swing + buffer $0.30 \times \text{ATR}$ (tanpa hard-cap sempit; jika SL terlalu jauh akan dialihkan ke `WAIT_PULLBACK` dengan limit entry lebih dekat ke SL).
+    - Mengkalibrasi peluang menang lewat *Bayesian Shrinkage*, menghitung biaya fee MEXC + estimasi slippage orderbook riil, Net EV, Net R:R, dan ukuran posisi Half-Kelly.
+
+#### 18. [`backend/app/core/forecast.py`](file:///d:/Atred/backend/app/core/forecast.py)
+- **Fungsi:** Mesin prediksi langkah berikutnya & perencana pullback maju (*Forward Execution & Pullback Planner*, 827 baris).
+- **Cara kerja:**
+  - **Mencegah Sinyal Basi (*Stale Signal*):** Jika sebuah koin baru saja melonjak/jatuh tajam, engine lama sering menyuruh masuk di harga yang sudah lewat atau TP yang sudah tersentuh. `forecast_next_move()` mengevaluasi leg impulse 40 bar terakhir, skor kejenuhan (*exhaustion*: jarak EMA20, RSI, Stoch, klimaks volume, *rejection wick*, divergensi), dan base-rate historis koin tersebut (`_historical_exhaustion_stats`).
+  - **Mengklasifikasikan 6 Fase Pasar:** `EXHAUSTION_AFTER_PUMP`, `EXHAUSTION_AFTER_DUMP`, `MOMENTUM_CONTINUATION_UP`, `MOMENTUM_CONTINUATION_DOWN`, `CONSOLIDATION_AFTER_IMPULSE`, dan `PULLBACK_AT_ZONE`, lengkap dengan Skenario Utama vs Alternatif beserta proyeksi koordinat ke depan (untuk area ungu di frontend).
+  - **Otoritas Dibatasi (`apply_forward_plan`):** Tidak boleh membalik arah sinyal Layer 1+2. Jika rencana forward searah dengan Layer 1+2, ia menyempurnakan zona limit pullback dan target ke depan; jika berlawanan arah, status diturunkan menjadi `NEUTRAL` dengan validitas `CONFLICT_WAIT`.
+
+#### 19. [`backend/app/core/state_store.py`](file:///d:/Atred/backend/app/core/state_store.py)
+- **Fungsi:** Lapisan penyimpanan persisten **SQLite mode WAL** (`backend/cache/atred_state.db` atau path `ATRED_STATE_DB_PATH`).
+- **3 Tabel yang dikelola:**
+  1. `oi_history`: Menyimpan sampel *Open Interest* ber-timestamp (retensi $\ge 26$ jam) agar perubahan OI 4 jam (`oi_change_4h_pct`) tetap akurat walau server di-restart.
+  2. `signal_persistence`: Menyimpan arah & level SL/TP1/TP2 sinyal aktif (histeresis) agar sinyal tidak bolak-balik saat candle belum selesai.
+  3. `signal_ledger`: Jurnal audit sinyal out-of-sample (`OPEN`, `HIT_TP1`, `HIT_TP2`, `HIT_SL`, `EXPIRED`) dengan aturan evaluasi pesimistik (*pessimistic tie-breaking*: jika SL dan TP sama-sama tersentuh di satu candle, SL dihitung kena lebih dulu). Menyediakan metrik Win Rate, Avg PnL, dan Brier Score.
 
 ---
 
-### 4.3. Klasifikasi 6 Fase Pasar
-Berdasarkan metrik di atas, pasar diklasifikasikan ke dalam salah satu dari 6 fase presisi:
-1. `EXHAUSTION_AFTER_PUMP`: Jenuh Setelah Pump (Rawan Koreksi Turun).
-2. `EXHAUSTION_AFTER_DUMP`: Jenuh Setelah Dump (Rawan Pantulan Naik).
-3. `MOMENTUM_CONTINUATION_UP`: Momentum Naik Masih Kuat (Retest dangkal lalu lanjut).
-4. `MOMENTUM_CONTINUATION_DOWN`: Momentum Turun Masih Kuat.
-5. `CONSOLIDATION_AFTER_IMPULSE`: Konsolidasi Setelah Impulse (Sideways di rentang atas).
-6. `PULLBACK_AT_ZONE`: Koreksi Sehat Sedang Menguji Golden Area Fibonacci (0.382–0.5).
+### 5.5. Services Layer — Pengambil Data & Analisa Khusus (`backend/app/services/`)
+
+#### 20. [`backend/app/services/market_data.py`](file:///d:/Atred/backend/app/services/market_data.py)
+- **Fungsi:** Pintu gerbang seluruh data harga pasar riil (quote, ticker 24 jam, dan candle OHLCV) dengan kebijakan **Zero Synthetic Policy**.
+- **Fitur utama:**
+  - `DEFAULT_ASSETS`: Katalog 40 pasangan kripto utama MEXC.
+  - `resolve_symbol()`: Menormalisasi simbol apa pun (mis. `BTC-USD`, `BTCUSDT`, `PEPE`) menjadi format standar Futures (`BTC_USDT`) atau Spot (`BTCUSDT`).
+  - **Sumber Data Berjenjang:**
+    - Mode Futures: Primer `MEXC Contract API v1` (`contract.mexc.com`) $\rightarrow$ fallback `Live Crypto Mirror` (`data-api.binance.vision`) yang ditandai jujur sebagai `SPOT_FALLBACK` (tidak mengarang OI/Funding).
+    - Mode Spot: Primer `MEXC Spot API v3` (`api.mexc.com`) $\rightarrow$ fallback `Live Crypto Mirror`.
+  - **Standardisasi Volume & Taker Delta (`_parse_v3_klines`, `fetch_ohlcv`):** Semua volume distandarisasi ke Quote Volume (USDT) dan menyertakan kolom `TakerBuyVol` bila tersedia.
+  - **Per-Endpoint Circuit Breaker & Backoff:** Jika endpoint mengalami 3 kegagalan beruntun, ia masuk cooldown bertingkat (`10s -> 20s -> 45s`) agar tidak membanjiri API yang sedang gangguan.
+  - **Data Stale Circuit Breaker (`build_data_status`):** Menilai usia data (`STALE_DATA_THRESHOLD_SECONDS = 60s` untuk TF rendah) dan deviasi Fair vs Last Price (`> 0.25%`). Jika tidak aman, `is_tradable = False` dan status `STALE_HALTED`.
+
+#### 21. [`backend/app/services/mexc_orderflow.py`](file:///d:/Atred/backend/app/services/mexc_orderflow.py)
+- **Fungsi:** Engine **Layer 2 — Mikrostruktur Orderbook & Derivatif MEXC**.
+- **Komponen utama:**
+  - `fetch_orderbook_depth()` & `compute_orderbook_metrics()`: Mengambil kedalaman Orderbook L2 20 level, menghitung **OBI 20-level tahan spoofing** (berbobot jarak harga ke mid-price + dihaluskan EMA lintas 3–5 snapshot terakhir), mengidentifikasi dinding beli/jual terkuat (`strongest_bid_wall` / `strongest_ask_wall`), menghitung `max_zero_slippage_position_usdt` ($20\%$ dari rata-rata depth 5 level teratas), dan estimasi persentase slippage riil.
+  - `compute_cvd_metrics()`: Menghitung *Cumulative Volume Delta* secara primer memakai **True Taker Delta** ($2 \times \text{TakerBuyVol} - \text{TotalVol}$), atau fallback aproksimasi rentang candle jika `TakerBuyVol` tidak tersedia, sekaligus mendeteksi divergensi absorpsi limit buy/sell.
+  - `compute_oi_and_funding_regime()`: Mencatat OI ke `state_store.py` dan mengelompokkan pasar ke 4 kuadran (`NEW_LONG_BUILDUP`, `SHORT_COVERING_RALLY`, `NEW_SHORT_BUILDUP`, `LONG_CAPITULATION`) serta risiko *squeeze* dari Funding Rate.
+  - `analyze_mexc_derivatives()`: Menggabungkan seluruh metrik Layer 2 menjadi skor arah (`-100` s.d. `+100`) dan bias (`BULLISH` / `BEARISH` / `NEUTRAL`).
+
+#### 22. [`backend/app/services/pattern_engine.py`](file:///d:/Atred/backend/app/services/pattern_engine.py)
+- **Fungsi:** Detektor pola grafik geometris dan formasi candlestick.
+- **Cara kerja:**
+  - **Double Bottom (`_validate_double_bottom`) & Double Top (`_validate_double_top`):** Divalidasi dengan 4 syarat ketat (jarak & toleransi dua puncak/lembah, tren pendahulu $\ge 2.5 \times \text{ATR}$, kedalaman neckline $\ge 1.8 \times \text{ATR}$, dan auto-invalidation jika tembus). Kedua kandidat diadu objektif berdasarkan status konfirmasi, skor validasi, dan pivot terbaru (*anti-timpa*).
+  - **Triangles & Channels (`detect_chart_patterns`):** Kemiringan garis tren dinormalisasi dengan ATR (`slope / ATR_14`) sehingga skalanya konsisten di timeframe `1m`, `15m`, `4h`, maupun `1d` (*Symmetrical, Ascending, Descending Triangle, Bull/Bear Flag, Horizontal Channel*).
+  - **Candlestick Filter Lokasi (`detect_candlestick_patterns`):** Pola *Hammer, Shooting Star, Bullish/Bearish Engulfing,* dan *Doji* hanya diakui jika muncul dalam radius $\le 0.5 \times \text{ATR}$ dari level kunci (Swing S/R, pita Bollinger, atau Trendline).
+
+#### 23. [`backend/app/services/similarity_engine.py`](file:///d:/Atred/backend/app/services/similarity_engine.py)
+- **Fungsi:** Engine **Layer 3 — Historical Similarity & Pencarian Pola** (1.370 baris).
+- **Kemampuan utama:**
+  - `compute_similarity()`: Membandingkan pola harga terkini (*multi-probe*) dengan riwayat candle menggunakan 3 metode: **Z-Score Euclidean**, **Pearson Correlation**, dan **DTW (Dynamic Time Warping dengan Sakoe-Chiba band)**. Pembobotan fitur: Harga `0.65`, Volume `0.15`, Indikator `0.20`.
+  - `compute_statistical_significance()`: Menjalankan uji *One-Sample t-test* dan *Wilcoxon Signed-Rank Test* dengan koreksi Bonferroni. Jika $p\text{-value} \ge 0.05$, kesimpulan otomatis dipaksa menjadi `NEUTRAL (NO STATISTICAL EDGE)`.
+  - `extract_probe_from_points()`, `classify_pattern_shape()`, dan `match_current_market_pattern()`: Digunakan oleh fitur **Draw Pattern Search** dan **Chart Image Search** untuk mengubah goresan/kurva menjadi vektor 60 titik, memberi label bentuk pola, lalu mencocokkannya ke kondisi pasar kripto live saat ini.
+
+#### 24. [`backend/app/services/spot_drawdown_scanner.py`](file:///d:/Atred/backend/app/services/spot_drawdown_scanner.py)
+- **Fungsi:** Menjalankan pipeline 6 tahap **MEXC Spot Drawdown Scanner (50–90% dari Peak)** (818 baris).
+- **6 Tahap Pipeline (`run_mexc_spot_drawdown_scan`):**
+  1. Ambil daftar simbol Spot USDT yang aktif trading dari `/exchangeInfo`, buang stablecoin dan token leverage (`3L/3S/5L/5S/UP/DOWN/BULL/BEAR`).
+  2. Filter likuiditas dari `/ticker/24hr` & `/ticker/price` (syarat default `quoteVolume >= 100.000 USDT`).
+  3. Ambil candle (`1d` atau `1w`, limit `500`, lewati koin baru $< 60$ candle) dengan jeda `0.12s`, retry HTTP 429, dan cache JSON di `cache/spot_scanner/` (TTL 30 menit).
+  4. Hitung `peak` (Close tertinggi), `peak_high` (pembanding anti-wick), `drawdown_pct`, `low` setelah peak, `rebound_pct`, `bottom_age_days`, dan rasio volume 7 hari vs 30 hari.
+  5. Saring koin dengan drawdown 50–90% dan klasifikasikan statusnya: `Pembentukan dasar`, `Konsolidasi / Transisi`, `Sudah memantul`, atau `Jatuh bebas`.
+  6. Urutkan hasil berdasarkan prioritas status lalu volume 24 jam, dan ekspor ke `exports/scan_YYYY-MM-DD.csv`.
+
+#### 25. [`backend/app/services/chart_image_analyzer.py`](file:///d:/Atred/backend/app/services/chart_image_analyzer.py)
+- **Fungsi:** Engine Computer Vision (**OpenCV + NumPy + SciPy**) untuk menganalisis screenshot chart TradingView **100% di RAM** (850 baris).
+- **Cara kerja:**
+  - `analyze_tradingview_chart_image_in_memory()`: Mendeteksi tema gelap/terang, memotong area panel grafik utama secara otomatis (`_auto_detect_chart_roi` — membuang toolbar, sumbu harga, dan sub-panel indikator bawah), mendeteksi kotak *Long/Short Position Tool* TradingView, membuang bar volume bawah, mengekstrak kurva harga menjadi 60 titik, serta mendeteksi garis trendline/S-R menggunakan `cv2.HoughLinesP`.
+  - `_optional_ai_vision_enrich()`: Opsional memperkaya interpretasi pola jika user menyediakan API Key multimodal (Gemini/OpenAI).
+  - `score_analysis_similarity()`: Menghitung skor kemiripan analisa (bias arah, tipe struktur, posisi RSI, posisi rentang harga, dan sinyal pola) antara gambar user dan koin live.
+
+#### 26. [`backend/app/services/ai_summarizer.py`](file:///d:/Atred/backend/app/services/ai_summarizer.py)
+- **Fungsi:** Penghubung ke layanan AI LLM eksternal/lokal dengan proteksi keamanan dan fallback deterministik (1.128 baris).
+- **Fitur utama:**
+  - Mendukung 5 tipe provider (`gemini`, `openai`, `deepseek`, `groq`, `custom`).
+  - `_validate_base_url()` (**SSRF Guard**): Memastikan provider resmi hanya memakai HTTPS ke domain resmi; untuk `custom`, memblokir akses ke IP private/loopback/metadata cloud (kecuali port LLM lokal eksplisit `11434`, `1234`, `8080`).
+  - `resolve_api_credentials()` (**Anti-Key-Exfiltration**): Memastikan API key server di `.env` **tidak pernah dikirim** ke `base_url` kustom milik pihak ketiga.
+  - `generate_ai_analysis()` & `_generate_heuristic_fallback()`: Merakit prompt terstruktur berbasis angka asli dari Quantitative Engine (untuk mode `overview`, `scalping`, `swing`, `investing`, `scenarios`, `chat`). Jika tidak ada API Key atau provider gagal merespons, sistem otomatis menggunakan narasi heuristik lokal agar aplikasi tetap berjalan.
+
+#### 27. [`backend/app/services/dev_analytics.py`](file:///d:/Atred/backend/app/services/dev_analytics.py)
+- **Fungsi:** Mengukur skor aktivitas pengembangan repositori GitHub proyek kripto (`calculate_dev_score` skala 0–100 dari commits 30 hari, active contributors, dan merged PRs).
+- **Catatan perilaku:** Jika `GITHUB_TOKEN` tersedia di `.env`, data ditarik langsung dari GitHub REST API (`is_estimated=False`); jika tidak ada atau API gagal, sistem menggunakan fallback heuristik deterministik berdasarkan nama repo dan menandainya secara jujur dengan `is_estimated=True`. Di-cache 1 jam.
 
 ---
 
-### 4.4. Proyeksi Jalur Skenario Utama vs Alternatif
-Sistem memproyeksikan lintasan koordinat N candle ke depan (`bars_ahead`, `price`) yang divisualisasikan pada chart:
-- **Skenario Utama (Primary Scenario):**
-  Jalur dengan probabilitas tertinggi. Misalnya pada fase `EXHAUSTION_AFTER_PUMP`:
-  - Arah Bias: `DOWN` (Koreksi)
-  - Judul: *"Koreksi turun dulu ke Fib 0.382–0.5, lalu memantul"*
-  - Target Area: Rentang harga Fib 0.382 s.d 0.5.
-  - Probabilitas: Misalnya 71%.
-- **Skenario Alternatif (Alternate Scenario):**
-  Jalur kontinjensi jika skenario utama gagal:
-  - Arah Bias: `UP` (Ekstensi)
-  - Judul: *"Lanjut naik menembus swing high menuju Fib Ext 1.272"*
-  - Probabilitas: $100\% - 71\% = 29\%$.
+### 5.6. Direktori Penyimpanan Lokal (`backend/cache/` & `backend/exports/`)
+
+- **`backend/cache/atred_state.db`**: File database SQLite mode WAL yang dibuat dan dikelola otomatis oleh [state_store.py](file:///d:/Atred/backend/app/core/state_store.py).
+- **`backend/cache/spot_scanner/*.json`**: Cache data candle 500 bar per simbol Spot (mis. `BTCUSDT_1d_500.json`) agar pemindaian ulang Spot Drawdown Scanner berlangsung cepat tanpa membebani API MEXC.
+- **`backend/exports/scan_YYYY-MM-DD.csv`**: File laporan CSV harian hasil ekspor dari Spot Drawdown Scanner.
 
 ---
 
-### 4.5. Perumusan Rencana Trading Maju (*Forward Trade Plan*)
-Jika setup lama terdeteksi *stale* atau pasar berada di fase impulse/exhaustion baru, fungsi `apply_forward_plan()` menggantikan level lama dengan rencana masa depan:
-- **Untuk Fase Jenuh Pump (`EXHAUSTION_AFTER_PUMP`):**
-  - **TIDAK PERNAH MENYARANKAN BELI DI HARGA LIVE!**
-  - Sistem membuat rencana: **Limit Buy di Zona Retrace Fibonacci 0.382–0.5**, dengan Protected SL di bawah Fib 0.618, serta TP1 di puncak ayunan lama dan TP2 di ekstensi 1.272 (keduanya berada di masa depan!).
-  - Atau, jika konfirmasi pembalikan sangat kuat (divergensi jelas & rejection wick $> 45\%$), membuat rencana: **Short Reversal dengan syarat konfirmasi candle close menembus low bar sebelumnya**.
+## 6. RINGKASAN STRUKTUR FRONTEND (`frontend/src/`)
+
+Frontend dibangun dengan **React + Vite + TailwindCSS** dan terhubung ke backend melalui [api.js](file:///d:/Atred/frontend/src/services/api.js) serta WebSocket di `MarketContext.jsx`.
+
+| Rute / Halaman | File Komponen | Fungsi Utama |
+| :--- | :--- | :--- |
+| `/` | `pages/HomeOverview.jsx` | Halaman beranda ringkasan platform & navigasi cepat ke seluruh fitur |
+| `/screener` | `pages/HomeDashboard.jsx` | Market Screener 2-tahap (`ScreenerTable.jsx`), filter strategi (`All`, `Squeeze`, `SFP`, `High EV`), serta widget korelasi & kalender katalis |
+| `/crypto` | `pages/CryptoDashboard.jsx` | Explorer 16 koin utama + kanvas **Draw-to-Search** (`DrawPatternCanvas.jsx` & `PatternSearchResults.jsx`) |
+| `/spot-scanner` | `pages/SpotDrawdownScanner.jsx` | Antarmuka MEXC Spot Drawdown Scanner (50–90% dari Peak) + tombol unduh CSV |
+| `/chart-image-search` | `pages/ChartImageSearch.jsx` | Upload/paste screenshot chart TradingView untuk mencari grafik & analisa mirip |
+| `/analysis/:symbol` | `pages/AssetDetail.jsx` | Terminal Analisa 3-Layer lengkap: `TradingViewChart.jsx` (Entry/SL/TP1/TP2, Stochastic bawah, badge anti-tabrakan), `SignalSummaryPanel.jsx`, `IndicatorsPanel.jsx`, `DerivativesPanel.jsx`, `SimilarityPanel.jsx`, `DevActivityChart.jsx`, dan `AISummaryCard.jsx` |
+
+> **Catatan:** Rute lama `/stocks` dan `/forex` di [App.jsx](file:///d:/Atred/frontend/src/App.jsx) saat ini diarahkan ulang (`Navigate`) ke `/screener` karena platform telah difokuskan 100% ke pasar kripto MEXC.
 
 ---
 
-### 4.6. Cache Persistensi & Histeresis (Mencegah Sinyal Bolak-Balik)
-Diatur dalam `_signal_persistence_cache` pada router `analysis.py`:
-- Kunci Cache: `(symbol, timeframe)`.
-- Menyimpan arah trading aktif, harga SL, TP1, dan TP2.
-- **Aturan Evaluasi:**
-  Selama lilin 15 menit atau 1 jam sedang berjalan, sinyal **TIDAK AKAN BERGANTI-GANTI** hanya karena osilasi tick tipis. Setup aktif hanya dilepas dan dihitung ulang jika:
-  1. `is_sl_hit`: Harga live menembus level Stop Loss.
-  2. `is_tp1_hit` atau `is_tp2_hit`: Target fase tersebut telah tercapai.
-  3. `is_strong_reversal`: Terjadi perubahan skor struktural ekstrem ($|\Delta \text{Score}| \ge 30$).
+## 7. DAFTAR LENGKAP ENDPOINT REST API & WEBSOCKET
 
----
+Semua endpoint di bawah ini berada di bawah prefix `/api` (kecuali `/` dan `/health`), dan dokumentasi interaktif Swagger tersedia di `http://localhost:8000/docs`.
 
-## 5. LOGIKA EKSEKUSI ANTI-STOP-HUNT & MANAJEMEN RISIKO
-
-File `quantitative.py` pada fungsi `calculate_dynamic_tp_sl` merealisasikan manajemen risiko berstandar dana lindung nilai (*hedge fund*):
-
-### 5.1. Maker Limit Entry 0% Fee di Zona Likuiditas Diskon
-- Entry dihitung pada area **Optimal Trade Entry (OTE Fibonacci 0.618–0.786)** atau area penjemputan likuiditas ayunan minor:
-  $$\text{Entry}_{\text{Long}} = 0.45 \times \text{SweepLow} + 0.55 \times \text{SweepHigh}$$
-- Jenis order default yang disarankan adalah **Post-Only Maker Limit Order**. Menghemat biaya transaksi hingga 100% (0% fee di MEXC) dan memastikan posisi tidak pernah dibuka di area tengah tanpa konfluensi (*No-Man's Land*).
-
----
-
-### 5.2. Protected Stop Loss Berbasis MEXC `FAIR_PRICE` (Kebal *Scam Wick*)
-Fenomena *Stop-Loss Hunting* terjadi ketika bursa atau pasar spot melakukan transaksi kilat bervolume tipis yang membentuk jarum panjang (*wick*) untuk memicu likuidasi massal.
-
-**Solusi Kode ATRED:**
-1. **Jarak Aman Struktural:**
-   Stop Loss untuk Long diwajibkan berada **DI BAWAH Major Structural Swing Low** (bukan di swing minor!) ditambah buffer volatilitas $0.45\times$ ATR:
-   $$\text{SL}_{\text{Long}} = \min(\text{MajorLow} - 0.45 \times \text{ATR}, \text{EntryZoneLow} - 0.75 \times \text{ATR})$$
-2. **Kepatuhan Terhadap Fair Price (Index Mark Price):**
-   Level invalidasi dievaluasi terhadap harga wajar global (*Fair Price*). Penurunan sesaat pada *Last Price* akibat transaksi agresif lokal tidak akan memicu sinyal tutup posisi kecuali nilai *Fair Price* resmi menembus SL.
-
----
-
-### 5.3. Split Take-Profit: TP1 (50% + Pindah SL ke BEP) dan TP2 Runner
-ATRED menerapkan pembagian target bertahap:
-1. **Take Profit 1 (TP1):**
-   - Jarak moderat: sekitar $1.25\times$ hingga $1.5\times$ ATR dari titik entry.
-   - Begitu harga menyentuh TP1: sistem menginstruksikan untuk **menutup 50% ukuran posisi**, mengunci keuntungan modal, dan **memindahkan Stop Loss posisi yang tersisa ke harga Entry (Breakeven / BEP)**.
-   - Posisi kini 100% bebas dari risiko kerugian modal (*Risk-Free Trade*).
-2. **Take Profit 2 (TP2 - Major Target / Runner):**
-   - Mengincar batas terjauh struktur likuiditas atau target tinggi pola geometris:
-     $$\text{TP2}_{\text{Long}} = \max(\text{MajorHigh}, \text{Entry} + \text{TargetHeight})$$
-   - Memaksimalkan perolehan profit ketika tren besar terus berlanjut.
-
----
-
-### 5.4. Formula Risk:Reward Otomatis & Net Expected Value (Net EV)
-- **Kalkulasi Risk:Reward Real:**
-  $$\text{Risk} = |\text{Entry} - \text{SL}|$$
-  $$\text{Reward} = |\text{TP1} - \text{Entry}|$$
-  $$\text{RR Ratio} = \frac{\text{Reward}}{\text{Risk}}$$
-- **Net Expected Value ($\text{EV}_{\text{net}}$):**
-  Memperhitungkan probabilitas historis, spread bursa, dan potongan biaya:
-  $$\text{EV}_{\text{net}\%} = (P_{\text{win}} \times R_{\text{net}}) - ((1 - P_{\text{win}}) \times 1.0) - \text{Friction}$$
-  Di mana $P_{\text{win}}$ diturunkan dari backtest empiris (biasanya $50\% - 75\%$).
-- **Kapasitas Ukuran Posisi Tanpa Slippage (`max_zero_slippage_position_usdt`):**
-  Dihitung langsung dari akumulasi 5 level kedalaman orderbook MEXC untuk mencegah trader masuk dengan ukuran modal yang merusak pasar sendiri.
-
----
-
-## 6. ENGINE PENDUKUNG ANALISA: ORDERFLOW, FRAKTAL, & POLA GEOMETRI
-
-### 6.1. Orderflow & Derivatif MEXC (`mexc_orderflow.py`)
-Menganalisis data pasar derivatif perpetual USDT-M:
-- **Orderbook Imbalance (OBI 20-Level):**
-  Mengukur selisih volume bid dan ask pada 20 level kedalaman. OBI $> +0.20$ mengonfirmasi dominasi pembeli institusi; OBI $< -0.20$ menandakan dinding jual tebal.
-- **Open Interest (OI) & Funding Rate:**
-  Mendeteksi apakah pergerakan harga didorong oleh pembukaan kontrak baru (*Fresh Accumulation*) atau penutupan posisi paksa (*Liquidation Squeeze*).
-- **Dislokasi Basis (Fair Price vs Last Price):**
-  Jika selisih harga pasar vs harga wajar $> 0.25\%$, terindikasi distorsi likuiditas.
-
----
-
-### 6.2. Deteksi Pola Geometris & Candlestick (`pattern_engine.py`)
-- Memindai pola geometris segitiga (*Ascending, Descending, Symmetrical*), saluran (*Channel*), pola bendera (*Bull/Bear Flag*), serta *Double Bottom (W)* dan *Double Top (M)*.
-- Mendeteksi formasi lilin pembalikan: *Hammer*, *Inverted Hammer*, *Shooting Star*, *Bullish Engulfing*, dan *Bearish Engulfing* yang terkonfirmasi oleh volume anomali.
-
----
-
-### 6.3. Historical Similarity Engine / Fraktal DTW (`similarity_engine.py`)
-Membandingkan 40 lilin terkini terhadap ribuan potongan candle historis koin tersebut menggunakan algoritma:
-1. **Z-Score Normalization:** Menyamakan skala volatilitas harga.
-2. **Dynamic Time Warping (DTW dengan Sakoe-Chiba Band):** Mengukur kemiripan bentuk kurva meskipun kecepatan waktunya berbeda.
-3. **Proyeksi Kipas Probabilitas (*Fan Chart*):**
-   Menghasilkan distribusi persentil hasil (P10, P25, P50 Median, P75, P90) 15 candle ke depan berdasarkan preseden historis nyata.
-
----
-
-### 6.4. Kanvas Pencarian Pola Gambaran Tangan (`DrawPatternCanvas.jsx`)
-Fitur unik di mana pengguna dapat menggambar garis bebas pada kanvas HTML5:
-1. Mengubah goresan mouse/sentuhan menjadi 32 titik sampel terdistribusi merata (*Shape Resampling*).
-2. Memindai data koin live MEXC dalam 24 jam terakhir.
-3. Menemukan koin yang memiliki kemiripan bentuk grafik $> 80\%$ dan langsung membuka halaman analisis teknikalnya.
-
----
-
-## 7. VISUALISASI FRONTEND & ARSITEKTUR CHART TRADINGVIEW (`TradingViewChart.jsx`)
-
-File `frontend/src/components/charts/TradingViewChart.jsx` (1.400+ baris kode) adalah implementasi chart kustom performa tinggi:
-
-### 7.1. Hirarki Visual & Sistem Warna Semantik Konsisten
-Chart menerapkan filosofi: **Satu Warna = Satu Makna**, dapat dipahami dalam waktu $< 5$ detik:
-- **Warna Biru (`#3b82f6`)**: Garis horizontal **ENTRY** (Maker 0% Limit).
-- **Warna Merah (`#ef4444`)**: Garis horizontal **STOP LOSS (SL)** (Protected Fair Price).
-- **Warna Hijau (`#10b981`)**: Garis horizontal **TAKE PROFIT (TP1 & TP2)**.
-- **Warna Abu-abu (`#94a3b8`)**: Garis referensi teknikal (EMA 20, Level Fibonacci, Trendline).
-- **Warna Ungu**: Pill indikator dan proyeksi area masa depan.
-
----
-
-### 7.2. Algoritma Anti-Tabrakan Label Sisi Kanan (*Badge Stacking*)
-Jika level harga berdekatan (misal Entry di 100.69 dan Fib 0.5 di 100.58), label harga pada chart biasa akan saling menumpuk dan tidak terbaca.
-ATRED menerapkan algoritma pergeseran koordinat vertikal dalam fungsi `syncOverlays()`:
-1. Koordinat Y setiap garis dihitung via `series.priceToCoordinate(price)`.
-2. Diurutkan dari atas ke bawah.
-3. Diterapkan batas jarak minimum `minBadgeDist = 23px`:
-   $$\text{Jika } (y_i - y_{i-1} < 23) \implies y_i = y_{i-1} + 23$$
-4. Diterapkan perataan mundur dari tepi bawah pane agar label tidak terpotong.
-Hasilnya: seluruh label tersusun rapi di sisi kanan chart tanpa pernah bertabrakan.
-
----
-
-### 7.3. `autoscaleInfoProvider` (Mencegah Garis SL/TP Terpotong Layar)
-Masalah umum pada chart trading: ketika Stop Loss atau TP berada di luar rentang harga lilin yang terlihat, garis tersebut hilang dari layar sehingga trader tidak tahu di mana batas risikonya.
-ATRED menyuntikkan `autoscaleInfoProvider` ke dalam `candleSeries`:
-```javascript
-candleSeries.applyOptions({
-  autoscaleInfoProvider: (original) => {
-    const res = original();
-    // Jangkar seluruh harga SL, Entry, dan TP ke skala vertikal chart
-    let minP = res.priceRange.minValue();
-    let maxP = res.priceRange.maxValue();
-    scaleAnchorPrices.forEach((p) => {
-      minP = Math.min(minP, p);
-      maxP = Math.max(maxP, p);
-    });
-    return { priceRange: { minValue: minP, maxValue: maxP } };
-  }
-});
-```
-Hasilnya: **Garis SL, Entry, TP1, dan TP2 dijamin 100% SELALU TERLIHAT DI LAYAR** tanpa perlu zoom-out manual!
-
----
-
-### 7.4. Panel Stochastic Slow Bawah & Mode Tampilan Simple vs Detail
-- **Pane Stochastic Terpisah**:
-  Terletak di bagian bawah (24% tinggi chart) dengan garis %K biru dan %D oranye, lengkap dengan batas atas 80 dan batas bawah 20.
-- **Mode SIMPLE (Default)**:
-  Hanya menampilkan 4 level esensial (SL, Entry, TP1, TP2) dan Stochastic. Tampilan ultra-bersih tanpa kerumitan.
-- **Mode DETAIL**:
-  Mengaktifkan garis Fibonacci retracement, saluran trendline regresi, dan zona konfluensi harga.
-
----
-
-## 8. PANDUAN PRAKTIS TRADER: LANGKAH DEMI LANGKAH MELAKUKAN ANALISA DI ATRED
-
-Berikut adalah panduan standar operasional bagi trader untuk menganalisis aset menggunakan ATRED:
-
-```
-[1. Buka Screener] ──> [2. Cek Integrity LIVE_OK] ──> [3. Cek Status BTC Gate]
-                                                               │
-[6. Cek Stoch 14-3-3] <── [5. Pasang Limit Entry] <── [4. Baca Area Masa Depan]
-        │
-[7. Monitor TP1 & Geser SL ke BEP]
-```
-
-1. **Langkah 1: Temukan Peluang di Market Screener**
-   - Perhatikan kolom **Opportunity Score (0–100)**.
-   - Pilih aset dengan skor $\ge 70$ (menandakan adanya konfluensi pola geometris, volume anomali, dan orderflow positif).
-2. **Langkah 2: Pastikan Keabsahan Data Feed**
-   - Pada halaman detail aset, lihat badge di samping simbol: pastikan berstatus **`LIVE_OK` (Hijau)**.
-   - Jika berstatus `STALE_HALTED`, tunda transaksi karena pasar sedang mengalami latensi atau deviasi ekstrim.
-3. **Langkah 3: Periksa Filter BTC Macro Gate**
-   - Jika Anda hendak membuka posisi Long pada Altcoin, pastikan status BTC Gate adalah `PASS` atau `NEUTRAL`.
-   - Jika statusnya `BLOCKED_BY_BTC_DUMP`, batalkan niat Long karena pasar altcoin berisiko terseret kejatuhan Bitcoin.
-4. **Langkah 4: Baca Panel Prediksi Area Masa Depan (Area Ungu)**
-   - Periksa **Fase Saat Ini**:
-     - Jika `Jenuh Setelah Pump (Rawan Koreksi)`: Jangan beli di harga berjalan!
-     - Baca **Skenario Utama**: Pahami proyeksi jalur pergerakan harga untuk 12 candle ke depan.
-     - Perhatikan apakah ada peringatan *"Target Fase Sebelumnya Sudah Selesai"*. Jika ada, gunakan rencana baru di masa depan yang diberikan sistem.
-5. **Langkah 5: Pasang Posisi Sesuai Rencana Eksekusi Anti-Stop-Hunt**
-   - **Order Type:** Pasang **Limit Order (Post-Only)** di bursa pada harga **Limit Entry (Garis Biru)**.
-   - **Stop Loss:** Pasang Stop Loss pada harga **Protected SL (Garis Merah)**.
-   - **Target 1:** Pasang Take Profit 1 pada **TP1 (Garis Hijau Putus-Putus)** untuk 50% ukuran modal.
-   - **Target 2:** Pasang Take Profit 2 pada **TP2 (Garis Hijau Solid)** untuk sisa 50% modal.
-6. **Langkah 6: Konfirmasi Momentum Stochastic Slow (14, 3, 3)**
-   - Pada pane chart bawah, pastikan garis biru (%K) memotong ke atas garis oranye (%D) untuk sinyal Long, atau memotong ke bawah untuk sinyal Short.
-7. **Langkah 7: Jalankan Disiplin Manajemen Posisi**
-   - Saat harga menyentuh TP1: **Cairkan 50% keuntungan**, lalu **geser Stop Loss ke level Entry (BEP)**. Transaksi Anda kini resmi 100% bebas risiko!
-
----
-
-## 9. GLOSARIUM LENGKAP VARIABEL & KONTRAK DATA API
-
-Respon API `/api/analysis/{symbol}` mengembalikan struktur data berikut:
-
-| Kunci Data | Tipe | Sumber Kode | Deskripsi |
+| Method | Endpoint | Router Sumber | Deskripsi Singkat |
 | :--- | :--- | :--- | :--- |
-| `data_integrity.status` | String | `market_data.py` | Status kesehatan data: `LIVE_OK`, `SPOT_FALLBACK`, atau `STALE_HALTED`. |
-| `regime_context.market_regime` | String | `quantitative.py` | Rezim pasar: `TRENDING`, `MEAN_REVERTING`, atau `TRANSITIONAL`. |
-| `regime_context.adx_14` | Float | `quantitative.py` | Nilai kekuatan tren ADX 14 periode. |
-| `regime_context.btc_gate_status` | String | `quantitative.py` | Status filter Bitcoin: `PASS`, `BLOCKED_BY_BTC_DUMP`, dll. |
-| `layer1_technical.comp_signal.score` | Integer | `quantitative.py` | Skor multi-faktor komprehensif dari -100 (Strong Short) hingga +100 (Strong Long). |
-| `layer1_technical.sfp_detected` | String | `quantitative.py` | Deteksi Swing Failure Pattern: `NONE`, `BULLISH_SFP`, `BEARISH_SFP`. |
-| `execution_plan.maker_limit_entry` | Float | `quantitative.py` | Titik harga pasang Limit Order (0% Maker Fee) di zona diskon likuiditas. |
-| `execution_plan.sl` | Float | `quantitative.py` | Batas harga Stop Loss terproteksi berbasis Fair Price. |
-| `execution_plan.tp1` | Float | `quantitative.py` | Target Take Profit 1 (1.5x ATR, penutupan 50% posisi + pindah SL ke BEP). |
-| `execution_plan.tp2` | Float | `quantitative.py` | Target Take Profit 2 (Runner posisi sisa di struktur likuiditas terjauh). |
-| `execution_plan.risk_reward` | Float | `quantitative.py` | Rasio perbandingan Reward terhadap Risk (misal: 2.14 menandakan 1 : 2.14). |
-| `forecast.phase` | String | `forecast.py` | Klasifikasi fase pasar impulse terkini (misal: `EXHAUSTION_AFTER_PUMP`). |
-| `forecast.primary` | Object | `forecast.py` | Skenario masa depan utama (bias arah, probabilitas %, target range harga, jalur candle). |
-| `forecast.alternate` | Object | `forecast.py` | Skenario masa depan alternatif jika skenario utama batal. |
-| `forecast.base_plan_stale` | Boolean | `forecast.py` | Bernilai `true` jika target fase lalu telah tersentuh oleh harga live. |
-| `layer2_mexc_derivatives.obi_20_level` | Float | `mexc_orderflow.py` | Rasio Orderbook Imbalance 20 level kedalaman (-1.0 s.d +1.0). |
-| `layer2_mexc_derivatives.max_zero_slippage_position_usdt` | Float | `mexc_orderflow.py` | Kapasitas posisi maksimal dalam USDT tanpa menggeser harga pasar. |
+| `GET` | `/` & `/health` | `main.py` | Status online & health check engine |
+| `GET` | `/api/screener` | `screener.py` | Screener 2-tahap (`timeframe`, `min_score`, `strategy`, `market_type`) |
+| `GET` | `/api/screener/correlation-matrix` | `screener.py` | Matriks korelasi Pearson & Relative Strength vs BTC |
+| `GET` | `/api/screener/catalyst-calendar` | `screener.py` | Hitung mundur Funding Settlement MEXC & jadwal katalis |
+| `GET` | `/api/crypto/tokens` | `crypto.py` | Daftar 16 token kripto utama + metrik dasar & dev |
+| `POST` | `/api/crypto/pattern-search` | `crypto.py` | Pencarian koin live berdasarkan gambar kurva tangan (`points`) |
+| `GET` | `/api/analysis/{symbol}` | `analysis.py` | Analisa lengkap 3-Layer + Execution Plan + Forecast + AI (`light` opsional) |
+| `POST` | `/api/analysis/{symbol}/ai-query` | `analysis.py` | Query analisa AI spesifik (`overview`, `scalping`, `swing`, `investing`, `scenarios`, `chat`) |
+| `GET` | `/api/analysis/ai/providers` | `analysis.py` | Daftar provider & model AI yang didukung |
+| `POST` | `/api/analysis/ai/test-key` | `analysis.py` | Verifikasi koneksi & API key AI |
+| `POST` | `/api/analysis/ai/models` | `analysis.py` | Ambil daftar model tersedia dari provider AI |
+| `GET` | `/api/analysis/ledger/stats` | `analysis.py` | Statistik out-of-sample Signal Ledger (Win Rate, Avg PnL, Brier Score) |
+| `GET` | `/api/analysis/{symbol}/similarity` | `similarity.py` | Analisa kemiripan historis Layer 3 (`K=30`, `p_value`, distribusi forward) |
+| `GET` | `/api/derivatives/{symbol}` | `derivatives.py` | Data Layer 2 (OBI, CVD, OI Matrix, Funding, Max Zero-Slippage) |
+| `GET` | `/api/derivatives/{symbol}/orderbook` | `derivatives.py` | Snapshot kedalaman Orderbook L2 (Bids & Asks) |
+| `GET` | `/api/spot-scanner` | `spot_scanner.py` | Jalankan Spot Drawdown Scanner 50–90% dari Peak |
+| `GET` | `/api/spot-scanner/download-csv` | `spot_scanner.py` | Unduh laporan CSV hasil scan Spot |
+| `POST` | `/api/chart-image-search` | `chart_image_search.py` | Upload screenshot chart TradingView (RAM-only) & cari koin mirip |
+| `WS` | `/api/ws/ticks` | `ws.py` | Streaming harga real-time & alert volatilitas ($\ge 4\%$ 24h) |
 
 ---
 
-*Dokumentasi ini mencerminkan 100% implementasi kode nyata pada repositori ATRED per Oktober 2026. Jadikan dokumen ini sebagai acuan teknis utama dalam pengembangan dan pengoperasian sistem.*
+## 8. CARA MENJALANKAN PROYEK & PENGUJIAN
+
+### A. Menjalankan Aplikasi (Mode Pengembangan)
+1. **Cara 1-Klik (Windows):** Jalankan [start_platform.bat](file:///d:/Atred/start_platform.bat).
+2. **Cara Manual:**
+   - **Backend:**
+     ```bash
+     cd backend
+     pip install -r requirements.txt
+     python run_backend.py
+     ```
+     Server berjalan di `http://127.0.0.1:8000` (Swagger UI di `http://127.0.0.1:8000/docs`).
+   - **Frontend:**
+     ```bash
+     cd frontend
+     npm install
+     npm run dev
+     ```
+     Antarmuka berjalan di `http://localhost:5173`.
+
+### B. Menjalankan Skrip Pengujian & CLI Scanner (Opsional)
+- **Uji regresi utama v3.1:**
+  ```bash
+  cd backend
+  python test_quant_upgrades.py
+  ```
+- **Uji feed MEXC / unit kuantitatif / orderflow / similarity:**
+  ```bash
+  cd backend
+  python test_mexc_feed.py
+  python test_quant_v3.py
+  python test_similarity.py
+  ```
+- **Menjalankan Spot Drawdown Scanner via terminal:**
+  ```bash
+  cd backend
+  python scan_mexc_spot_drawdown.py --max-coins 20 --tf 1d
+  ```
+
+---
+
+## 9. GLOSARIUM ISTILAH & KONTRAK DATA PENTING
+
+| Istilah / Field JSON | Sumber | Makna Sederhana |
+| :--- | :--- | :--- |
+| `data_integrity.status` | `market_data.py` | Status kesehatan feed data: `LIVE_OK`, `SPOT_FALLBACK`, atau `STALE_HALTED` (trading ditahan). |
+| `regime_context.market_regime` | `quantitative.py` | Kondisi pasar saat ini: `TRENDING`, `MEAN_REVERTING`, atau `TRANSITIONAL`. |
+| `regime_context.btc_gate_status` | `quantitative.py` | Filter pengaman Bitcoin (`PASS`, `BLOCKED_BY_BTC_DUMP`, atau `PASS_DECOUPLED_LEADER`). |
+| `execution_plan.trade_validity` | `quantitative.py` / `forecast.py` | Status kelayakan eksekusi: `EXECUTABLE_HIGH_EDGE`, `WAIT_PULLBACK`, `SKIP_LOW_EV`, `NO_EDGE`, `CONFLICT_WAIT`, `BLOCKED_BY_BTC_DUMP`, atau `HALTED_DATA_STALE`. |
+| `execution_plan.maker_limit_entry` | `quantitative.py` | Harga saran pemasangan Limit Order (menargetkan 0% Maker Fee di MEXC). |
+| `execution_plan.sl` | `quantitative.py` | Batas Stop Loss struktural di balik swing + buffer ATR (evaluasi trigger berbasis `FAIR_PRICE`). |
+| `execution_plan.tp1` / `tp2` | `quantitative.py` | Target profit bertahap: TP1 (tutup 50% posisi + geser SL ke BEP) & TP2 (target lanjutan/runner). |
+| `execution_plan.net_expected_value_pct` | `quantitative.py` | Perkiraan nilai harapan bersih (*Net EV%*) setelah memperhitungkan probabilitas Bayesian, fee, dan slippage orderbook. |
+| `forecast.phase` | `forecast.py` | Klasifikasi fase impulse/kejenuhan pasar untuk proyeksi 12 candle ke depan. |
+| `layer2_mexc_derivatives.obi_20_level` | `mexc_orderflow.py` | Ketidakseimbangan volume Orderbook 20 level (`-1.0` dominan jual hingga `+1.0` dominan beli). |
+| `layer2_mexc_derivatives.cvd_trend` | `mexc_orderflow.py` | Tren tekanan beli/jual agresif (*Cumulative Volume Delta*) dan deteksi absorpsi limit order. |
+| `layer2_mexc_derivatives.max_zero_slippage_position_usdt` | `mexc_orderflow.py` | Batas aman nilai posisi (USDT) agar eksekusi tidak menimbulkan *slippage* besar di orderbook. |
+
+---
+
+*Dokumen ini disusun berdasarkan pembacaan langsung seluruh kode sumber di direktori `backend/` dan `frontend/src/` agar selalu selaras dengan implementasi nyata ATRED v3.1.*

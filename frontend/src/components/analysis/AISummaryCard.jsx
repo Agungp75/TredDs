@@ -24,6 +24,25 @@ import { useAI } from '../../context/AIContext';
 import { api } from '../../services/api';
 import { formatCurrency, formatPercent } from '../../utils/formatters';
 
+// Safe inline markdown renderer (replaces dangerouslySetInnerHTML to prevent XSS)
+function renderSafeInlineMarkdown(text) {
+  if (!text) return null;
+  const parts = String(text).split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={idx}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code key={idx} className="px-1 py-0.5 rounded bg-white/[0.06] font-mono text-[11px] text-primary">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
 export default function AISummaryCard({
   aiSummary = {},
   aiOptions = {},
@@ -321,11 +340,7 @@ export default function AISummaryCard({
                           className="flex items-start space-x-2.5 p-3 rounded-2xl neu-inset text-on-surface"
                         >
                           <CheckCircle2 className="w-4 h-4 text-primary flex-shrink-0 mt-0.5" />
-                          <span
-                            dangerouslySetInnerHTML={{
-                              __html: pt.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>'),
-                            }}
-                          />
+                          <span>{renderSafeInlineMarkdown(pt)}</span>
                         </div>
                       ))}
                     </div>
@@ -643,7 +658,7 @@ export default function AISummaryCard({
                     </div>
 
                     <div className="p-4 rounded-2xl neu-inset text-xs space-y-2">
-                      <span className="font-bold text-primary block">Dampak Makro (Fed Rate & Inflasi CPI)</span>
+                      <span className="font-bold text-primary block">Struktur Likuiditas &amp; Derivatif MEXC</span>
                       <p className="text-on-surface leading-relaxed">
                         {optionsData.investing.macro_impact_analysis}
                       </p>
@@ -905,12 +920,9 @@ export default function AISummaryCard({
                             {msg.role === 'user' ? 'Anda' : `AI Analyst (${msg.model || 'Quantitative'})`}
                           </span>
                         </div>
-                        <div
-                          className="leading-relaxed whitespace-pre-wrap"
-                          dangerouslySetInnerHTML={{
-                            __html: msg.content.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>'),
-                          }}
-                        />
+                        <div className="leading-relaxed whitespace-pre-wrap">
+                          {renderSafeInlineMarkdown(msg.content)}
+                        </div>
                       </div>
                     ))
                   )}

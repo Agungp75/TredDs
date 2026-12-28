@@ -215,10 +215,12 @@ export default function AssetDetail() {
 
   // Pattern detection info
   const activePattern = queryPattern || patternResult?.pattern_name || layer1?.pattern;
-  const isBearish = Boolean(
-    layer1?.direction === 'SHORT' ||
-    executionPlan?.direction === 'SHORT' ||
-    layer1?.tp_sl?.direction === 'SHORT' ||
+  const resolvedDirection = String(
+    executionPlan?.direction || layer1?.direction || layer1?.tp_sl?.direction || 'NEUTRAL'
+  ).toUpperCase();
+  const isNeutral = resolvedDirection === 'NEUTRAL' || Boolean(layer1?.is_neutral || executionPlan?.is_neutral);
+  const isBearish = !isNeutral && Boolean(
+    resolvedDirection === 'SHORT' ||
     layer1?.is_bearish ||
     layer1?.tp_sl?.is_bearish ||
     (layer1?.type && (layer1.type.toLowerCase().includes('bear') || layer1.type.toLowerCase().includes('short')))
@@ -375,14 +377,22 @@ export default function AssetDetail() {
                   </span>
                 )}
                 <span className={`px-3 py-0.5 rounded-md text-[11px] font-mono font-bold flex items-center gap-1 border ${
-                  isBearish
+                  isNeutral
+                    ? 'bg-[#241e11] text-[#e6b34b] border-[#e6b34b]/30'
+                    : isBearish
                     ? 'bg-error-container text-on-error-container border-error/30'
                     : 'bg-tertiary-container text-on-tertiary-container border-tertiary/30'
                 }`}>
                   <span className="material-symbols-outlined text-[14px]">
-                    {isBearish ? 'trending_down' : 'trending_up'}
+                    {isNeutral ? 'hourglass_top' : isBearish ? 'trending_down' : 'trending_up'}
                   </span>
-                  <span>{isBearish ? 'POSISI: SHORT / SELL' : 'POSISI: LONG / BUY'}</span>
+                  <span>
+                    {isNeutral
+                      ? `POSISI: WAIT (${executionPlan?.trade_validity || 'NEUTRAL'})`
+                      : isBearish
+                      ? 'POSISI: SHORT / SELL'
+                      : 'POSISI: LONG / BUY'}
+                  </span>
                 </span>
                 <span className="px-2.5 py-0.5 rounded-md text-[11px] font-mono font-semibold neu-inset text-primary">
                   {patternResult?.match_score

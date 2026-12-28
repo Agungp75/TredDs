@@ -576,11 +576,16 @@ async def _optional_ai_vision_enrich(
         '"setup_type": "...", "key_observation": "1-2 kalimat bahasa Indonesia menjelaskan inti analisa pada gambar"}.'
     )
 
+    from app.services.ai_summarizer import _validate_base_url
+    ok_url, _ = _validate_base_url(prov, target_base)
+    if not ok_url:
+        return None
+
     try:
         async with httpx.AsyncClient(timeout=14.0) as client:
             if prov == "gemini":
                 clean_model = (target_model or "gemini-2.5-flash").replace("models/", "").strip()
-                url = f"{target_base}/models/{clean_model}:generateContent?key={key}"
+                url = f"{target_base}/models/{clean_model}:generateContent"
                 body = {
                     "contents": [{
                         "parts": [
@@ -590,7 +595,11 @@ async def _optional_ai_vision_enrich(
                     }],
                     "generationConfig": {"temperature": 0.15, "maxOutputTokens": 260},
                 }
-                resp = await client.post(url, json=body)
+                resp = await client.post(
+                    url,
+                    json=body,
+                    headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                )
                 if resp.status_code != 200:
                     return None
                 raw_text = (

@@ -185,12 +185,20 @@ export default function ScreenerTable({
                           <span>{isSpot ? item.symbol.replace('_', '/') : item.symbol}</span>
                           <span
                             className={`text-[9px] uppercase font-mono px-2 py-0.5 rounded-md font-bold border ${
-                              item.direction === 'SHORT'
+                              item.direction === 'NEUTRAL'
+                                ? 'bg-[#241e11] text-[#e6b34b] border-[#e6b34b]/30'
+                                : item.direction === 'SHORT'
                                 ? 'bg-error-container text-on-error-container border-error/30'
                                 : 'bg-tertiary-container text-on-tertiary-container border-tertiary/30'
                             }`}
                           >
-                            {isSpot ? (item.direction === 'SHORT' ? 'SELL / AVOID' : 'SPOT BUY') : (item.direction || 'LONG')}
+                            {item.direction === 'NEUTRAL'
+                              ? 'WAIT'
+                              : isSpot
+                              ? item.direction === 'SHORT'
+                                ? 'SELL / AVOID'
+                                : 'SPOT BUY'
+                              : item.direction || 'LONG'}
                           </span>
                         </div>
                         <div className="flex items-center gap-2 text-[10px] text-on-surface-variant mt-0.5">
@@ -289,10 +297,14 @@ export default function ScreenerTable({
                         className={`inline-block mt-0.5 px-2 py-0.5 rounded-md text-[9px] font-bold border ${
                           isHighEdge
                             ? 'bg-tertiary-container text-on-tertiary-container border-tertiary/30'
+                            : item.trade_validity === 'WAIT_PULLBACK' || item.trade_validity === 'WAIT_BREAKOUT_RETEST'
+                            ? 'bg-[#241e11] text-[#e6b34b] border-[#e6b34b]/30'
                             : 'bg-surface-container-highest text-on-surface-variant border-white/10'
                         }`}
                       >
-                        {isHighEdge ? 'HIGH EDGE' : 'LOW EV'}
+                        {isHighEdge
+                          ? 'HIGH EDGE'
+                          : String(item.trade_validity || 'WAIT').replace(/_/g, ' ')}
                       </span>
                       <div className="text-[9px] text-primary/90 mt-0.5 font-semibold">
                         Max Lev: {item.safe_max_leverage || '5x'}

@@ -9,24 +9,31 @@ import time
 import numpy as np
 import pandas as pd
 from app.core.config import settings
+from app.core.state_store import record_oi_sample, get_oi_reference
 from app.services.market_data import (
     resolve_symbol,
     fetch_live_quote,
     fetch_ohlcv,
     price_decimals,
     _client,
+    _MEXC_TIMEOUT_SEC,
+    is_endpoint_open,
+    record_endpoint_success,
+    record_endpoint_failure,
 )
-import app.services.market_data as md_module
 
 _orderflow_lock = threading.RLock()
 _depth_cache: dict[str, tuple[dict, float]] = {}
+_obi_history_cache: dict[str, list[tuple[float, float]]] = {}
 _oi_history_cache: dict[str, list[tuple[float, float, float]]] = {}
 
 
 def fetch_orderbook_depth(symbol: str, limit: int = 20, market_type: str = "futures") -> dict:
     """
-    Mengambil 20-level Orderbook L2 (Bids & Asks) dari MEXC Contract API v1
-    (/depth/{symbol}?limit=20) atau fallback ke Spot Mirror (/depth?symbol={spot}&limit=20).
+    Mengambil 20-level Orderbook L2 (Bids & Asks):
+      - Futures: MEXC Contract API v1 (/depth/{symbol}) -> fallback Spot Mirror
+      - Spot   : MEXC Spot API v3 (/depth?symbol={spot}) PRIMER -> fallback Spot Mirror
+    Menggunakan per-endpoint circuit breaker (3 kegagalan beruntun -> backoff 10s/20s/45s).
     """
     f_sym = resolve_symbol(symbol, "futures")
     spot_sym = resolve_symbol(symbol, "spot")
@@ -44,11 +51,11 @@ def fetch_orderbook_depth(symbol: str, limit: int = 20, market_type: str = "futu
     asks: list[tuple[float, float]] = []
     source = "LIVE_OK"
 
-    # 1. Coba MEXC Contract API v1 (/depth/{symbol}?limit=20) hanya jika mode futures
-    if m_type == "futures" and now_ts >= md_module._mexc_direct_unreachable_until:
+    # 1. Mode Futures: MEXC Contract API v1 (/depth/{symbol}?limit=20)
+    if m_type == "futures" and not is_endpoint_open("mexc_contract_depth"):
         try:
             url = f"{settings.MEXC_CONTRACT_BASE_URL}/depth/{f_sym}?limit={limit}"
-            resp = _client.get(url, timeout=1.5)
+            resp = _client.get(url, timeout=_MEXC_TIMEOUT_SEC)
             if resp.status_code == 200:
                 payload = resp.json()
                 data = payload.get("data", {})
@@ -58,11 +65,32 @@ def fetch_orderbook_depth(symbol: str, limit: int = 20, market_type: str = "futu
                     bids = [(float(b[0]), float(b[1])) for b in raw_bids[:limit] if float(b[0]) > 0]
                     asks = [(float(a[0]), float(a[1])) for a in raw_asks[:limit] if float(a[0]) > 0]
                     source = "MEXC_FUTURES_L2"
+                    record_endpoint_success("mexc_contract_depth")
+            elif resp.status_code >= 500:
+                record_endpoint_failure("mexc_contract_depth")
         except Exception:
-            with md_module._cache_lock:
-                md_module._mexc_direct_unreachable_until = now_ts + 120.0
+            record_endpoint_failure("mexc_contract_depth")
 
-    # 2. Live Crypto Spot Mirror API v3 (/depth?symbol=BTCUSDT&limit=20)
+    # 2. Mode Spot: MEXC Spot API v3 (/depth?symbol={spot_sym}&limit=20) sebagai PRIMER
+    if (not bids or not asks) and m_type == "spot" and not is_endpoint_open("mexc_spot_depth"):
+        try:
+            url = f"{settings.MEXC_SPOT_BASE_URL}/depth?symbol={spot_sym}&limit={limit}"
+            resp = _client.get(url, timeout=_MEXC_TIMEOUT_SEC)
+            if resp.status_code == 200:
+                data = resp.json()
+                raw_bids = data.get("bids", [])
+                raw_asks = data.get("asks", [])
+                if raw_bids and raw_asks:
+                    bids = [(float(b[0]), float(b[1])) for b in raw_bids[:limit] if float(b[0]) > 0]
+                    asks = [(float(a[0]), float(a[1])) for a in raw_asks[:limit] if float(a[0]) > 0]
+                    source = "MEXC_SPOT_L2"
+                    record_endpoint_success("mexc_spot_depth")
+            elif resp.status_code >= 500:
+                record_endpoint_failure("mexc_spot_depth")
+        except Exception:
+            record_endpoint_failure("mexc_spot_depth")
+
+    # 3. Secondary Fallback: Live Crypto Spot Mirror API v3 (/depth?symbol=BTCUSDT&limit=20)
     if not bids or not asks:
         try:
             url = f"{settings.LIVE_CRYPTO_MIRROR_URL}/depth?symbol={spot_sym}&limit={limit}"
@@ -80,6 +108,7 @@ def fetch_orderbook_depth(symbol: str, limit: int = 20, market_type: str = "futu
 
     result = {
         "symbol": f_sym,
+        "market_type": m_type,
         "bids": bids,
         "asks": asks,
         "levels": min(len(bids), len(asks)),
@@ -96,12 +125,13 @@ def fetch_orderbook_depth(symbol: str, limit: int = 20, market_type: str = "futu
 
 def compute_orderbook_metrics(depth_data: dict, fallback_price: float = 0.0) -> dict:
     """
-    Menghitung:
-    1. Distance-Weighted 20-Level Orderbook Imbalance (OBI):
-       w_i = exp(-0.1 * (i - 1))
-       OBI = (V_bid - V_ask) / (V_bid + V_ask)  in [-1.0, +1.0]
-    2. Top-5 Level Notional Depth (USDT) & Max Zero-Slippage Position Size (20% x Depth_5L)
-    3. Wall Detection (Bid Wall / Ask Wall level harga terkuat)
+    Menghitung metrik Orderbook L2 tahan spoofing:
+    1. Price-Distance-Weighted + EMA-Smoothed 20-Level OBI:
+       w_i = exp(-0.10 * i) / (1 + 400 * |p_i - mid| / mid)
+       OBI_ema dihaluskan lintas 3-5 snapshot terakhir untuk meredam spoof wall sesaat.
+    2. Top-5 Level Notional Depth (USDT), Max Zero-Slippage Position (20% x Depth_5L),
+       serta Estimasi Slippage Orderbook (spread/2 + impact).
+    3. Wall Detection (Strongest Bid Wall / Ask Wall).
     """
     bids = depth_data.get("bids", [])
     asks = depth_data.get("asks", [])
@@ -110,6 +140,7 @@ def compute_orderbook_metrics(depth_data: dict, fallback_price: float = 0.0) -> 
         return {
             "orderbook_available": False,
             "obi_20_level": 0.0,
+            "obi_raw": 0.0,
             "obi_status": "ORDERBOOK_UNAVAILABLE",
             "weighted_bid_vol_usdt": 0.0,
             "weighted_ask_vol_usdt": 0.0,
@@ -117,23 +148,51 @@ def compute_orderbook_metrics(depth_data: dict, fallback_price: float = 0.0) -> 
             "top5_ask_depth_usdt": 0.0,
             "top5_depth_usdt": 0.0,
             "max_zero_slippage_position_usdt": 0.0,
+            "estimated_slippage_pct": 0.03,
             "strongest_bid_wall": None,
             "strongest_ask_wall": None,
             "levels_analyzed": 0,
         }
 
     n_levels = min(20, len(bids), len(asks))
-    weights = np.array([np.exp(-0.1 * i) for i in range(n_levels)], dtype=float)
+    best_bid = float(bids[0][0])
+    best_ask = float(asks[0][0])
+    mid_price = (best_bid + best_ask) / 2.0 if (best_bid > 0 and best_ask > 0) else max(fallback_price, 1e-9)
 
-    # Notional USDT per level (Price_i * Vol_i) agar adil lintas semua harga koin
+    rank_weights = np.array([np.exp(-0.10 * i) for i in range(n_levels)], dtype=float)
+    bid_dist = np.array([abs(mid_price - bids[i][0]) / mid_price for i in range(n_levels)], dtype=float)
+    ask_dist = np.array([abs(asks[i][0] - mid_price) / mid_price for i in range(n_levels)], dtype=float)
+
+    # Pembobotan kedekatan terhadap mid-price agar spoof wall jauh dari spread tidak mendistorsi OBI
+    w_bid = rank_weights / (1.0 + 400.0 * bid_dist)
+    w_ask = rank_weights / (1.0 + 400.0 * ask_dist)
+
     bid_notionals = np.array([bids[i][0] * bids[i][1] for i in range(n_levels)], dtype=float)
     ask_notionals = np.array([asks[i][0] * asks[i][1] for i in range(n_levels)], dtype=float)
 
-    v_bid = float(np.sum(weights * bid_notionals))
-    v_ask = float(np.sum(weights * ask_notionals))
+    v_bid = float(np.sum(w_bid * bid_notionals))
+    v_ask = float(np.sum(w_ask * ask_notionals))
     denom = v_bid + v_ask
-    obi = (v_bid - v_ask) / denom if denom > 0 else 0.0
-    obi = float(np.clip(obi, -1.0, 1.0))
+    obi_raw = float(np.clip((v_bid - v_ask) / denom if denom > 0 else 0.0, -1.0, 1.0))
+
+    # EMA smoothing lintas 3-5 snapshot terakhir (anti-spoofing flash)
+    sym_key = f"{depth_data.get('symbol', 'SYM')}_{depth_data.get('market_type', 'futures')}"
+    now_ts = float(depth_data.get("timestamp") or time.time())
+    with _orderflow_lock:
+        hist = _obi_history_cache.setdefault(sym_key, [])
+        hist = [(t, v) for (t, v) in hist if (now_ts - t) <= 60.0]
+        hist.append((now_ts, obi_raw))
+        if len(hist) > 5:
+            hist = hist[-5:]
+        _obi_history_cache[sym_key] = hist
+        if len(_obi_history_cache) > 256:
+            _obi_history_cache.pop(next(iter(_obi_history_cache)), None)
+
+    ema_val = hist[0][1]
+    alpha = 0.42
+    for _, v in hist[1:]:
+        ema_val = alpha * v + (1.0 - alpha) * ema_val
+    obi = float(np.clip(ema_val, -1.0, 1.0))
 
     if obi > 0.25:
         obi_status = "HEAVY_BID_WALL_SUPPORT"
@@ -147,17 +206,22 @@ def compute_orderbook_metrics(depth_data: dict, fallback_price: float = 0.0) -> 
     top5_bid_usdt = float(np.sum(bid_notionals[:n5]))
     top5_ask_usdt = float(np.sum(ask_notionals[:n5]))
     top5_avg_usdt = (top5_bid_usdt + top5_ask_usdt) / 2.0
-
-    # Aturan Likuiditas: Max Zero-Slippage Position = 20% dari kedalaman 5 level
     max_pos_usdt = top5_avg_usdt * 0.20
 
-    # Cari level harga dengan dinding order terbesar
+    # Estimasi slippage realistis (half-spread + depth impact untuk order $10k)
+    spread_pct = max(0.0, (best_ask - best_bid) / mid_price * 100.0) if (best_ask >= best_bid and mid_price > 0) else 0.01
+    depth_impact_pct = min(0.15, (10000.0 / max(top5_avg_usdt, 1000.0)) * 0.02)
+    est_slippage_pct = round(max(0.005, spread_pct * 0.5 + depth_impact_pct), 4)
+
     max_bid_idx = int(np.argmax(bid_notionals))
     max_ask_idx = int(np.argmax(ask_notionals))
     dec = price_decimals(bids[0][0])
 
     return {
+        "orderbook_available": True,
         "obi_20_level": round(obi, 4),
+        "obi_raw": round(obi_raw, 4),
+        "obi_snapshots_smoothed": len(hist),
         "obi_status": obi_status,
         "weighted_bid_vol_usdt": round(v_bid, 2),
         "weighted_ask_vol_usdt": round(v_ask, 2),
@@ -165,6 +229,7 @@ def compute_orderbook_metrics(depth_data: dict, fallback_price: float = 0.0) -> 
         "top5_ask_depth_usdt": round(top5_ask_usdt, 2),
         "top5_depth_usdt": round(top5_avg_usdt, 2),
         "max_zero_slippage_position_usdt": round(max_pos_usdt, 2),
+        "estimated_slippage_pct": est_slippage_pct,
         "strongest_bid_wall": {
             "price": round(bids[max_bid_idx][0], dec),
             "notional_usdt": round(float(bid_notionals[max_bid_idx]), 2),
@@ -179,9 +244,13 @@ def compute_orderbook_metrics(depth_data: dict, fallback_price: float = 0.0) -> 
 
 def compute_cvd_metrics(df: pd.DataFrame) -> dict:
     """
-    Menghitung Cumulative Volume Delta (CVD) Approximation per candle:
-      Delta_t = Volume_t * ((Close_t - Low_t) - (High_t - Close_t)) / (High_t - Low_t + eps)
-    Serta mendeteksi divergensi absorpsi antara Harga vs CVD pada 16 bar terakhir.
+    Menghitung Cumulative Volume Delta (CVD):
+      - PRIMER (True Volume Delta dari taker_buy_volume payload kline v3):
+          Delta_t = 2 * V_taker_buy_t - V_total_t
+          CVD_t   = sum(Delta_1..t)
+        Mendeteksi absorpsi institusional sejati (mis. market buy agresif tertahan limit sell).
+      - FALLBACK (hanya bila kolom TakerBuyVol tidak tersedia):
+          Delta_t = Volume_t * ((Close_t - Low_t) - (High_t - Close_t)) / (High_t - Low_t + eps)
     """
     if df is None or len(df) < 10:
         return {
@@ -189,6 +258,7 @@ def compute_cvd_metrics(df: pd.DataFrame) -> dict:
             "cvd_divergence": "NONE",
             "cvd_slope_norm": 0.0,
             "net_delta_last_10": 0.0,
+            "cvd_method": "UNAVAILABLE",
         }
 
     high = df["High"].values.astype(float)
@@ -196,10 +266,24 @@ def compute_cvd_metrics(df: pd.DataFrame) -> dict:
     close = df["Close"].values.astype(float)
     vol = df["Volume"].values.astype(float)
 
-    eps = 1e-9
-    bar_range = np.maximum(high - low, eps)
-    buying_pressure = (close - low) - (high - close)
-    bar_delta = vol * (buying_pressure / bar_range)
+    use_true_delta = False
+    if "TakerBuyVol" in df.columns:
+        tb_raw = pd.to_numeric(df["TakerBuyVol"], errors="coerce").values.astype(float)
+        look_check = min(20, len(tb_raw))
+        valid_mask = np.isfinite(tb_raw[-look_check:]) & (tb_raw[-look_check:] >= 0.0) & (vol[-look_check:] > 0.0)
+        if np.mean(valid_mask) >= 0.80:
+            use_true_delta = True
+            tb_clean = np.where(np.isfinite(tb_raw) & (tb_raw >= 0.0), np.minimum(tb_raw, vol), vol * 0.5)
+            bar_delta = 2.0 * tb_clean - vol
+            cvd_method = "TRUE_TAKER_DELTA"
+
+    if not use_true_delta:
+        eps = 1e-9
+        bar_range = np.maximum(high - low, eps)
+        buying_pressure = (close - low) - (high - close)
+        bar_delta = vol * (buying_pressure / bar_range)
+        cvd_method = "CANDLE_RANGE_APPROX"
+
     cvd = np.cumsum(bar_delta)
 
     lookback = min(16, len(df))
@@ -218,15 +302,22 @@ def compute_cvd_metrics(df: pd.DataFrame) -> dict:
     else:
         cvd_trend = "NEUTRAL"
 
-    # Deteksi CVD Absorption Divergence:
-    # - Harga turun (<-0.35%) tetapi CVD naik signifikan (>+0.05) -> Limit Buy Absorption
-    # - Harga naik (>+0.35%) tetapi CVD turun signifikan (<-0.05) -> Limit Sell Exhaustion
+    # Deteksi CVD Absorption Divergence (termasuk True Taker Absorption pada 3 bar terakhir):
+    recent3_ret_pct = ((close[-1] - close[-4]) / close[-4] * 100.0) if (len(close) >= 4 and close[-4] > 0) else 0.0
+    recent3_delta_norm = float(np.sum(bar_delta[-3:])) / max(avg_vol * 3.0, 1e-9)
+
     if price_change_pct < -0.35 and cvd_slope_norm > 0.05:
         cvd_divergence = "BULLISH_CVD_ABSORPTION"
         cvd_trend = "BULLISH_ABSORPTION"
     elif price_change_pct > 0.35 and cvd_slope_norm < -0.05:
         cvd_divergence = "BEARISH_CVD_EXHAUSTION"
         cvd_trend = "BEARISH_EXHAUSTION"
+    elif use_true_delta and recent3_ret_pct < -0.25 and recent3_delta_norm > 0.22:
+        cvd_divergence = "BEARISH_LIMIT_SELL_ABSORPTION"
+        cvd_trend = "BEARISH_ABSORPTION"
+    elif use_true_delta and recent3_ret_pct > 0.25 and recent3_delta_norm < -0.22:
+        cvd_divergence = "BULLISH_LIMIT_BUY_ABSORPTION"
+        cvd_trend = "BULLISH_ABSORPTION"
     else:
         cvd_divergence = "NONE"
 
@@ -235,6 +326,7 @@ def compute_cvd_metrics(df: pd.DataFrame) -> dict:
         "cvd_divergence": cvd_divergence,
         "cvd_slope_norm": round(float(cvd_slope_norm), 4),
         "net_delta_last_10": round(float(np.sum(bar_delta[-min(10, len(bar_delta)):])), 2),
+        "cvd_method": cvd_method,
     }
 
 
@@ -245,8 +337,8 @@ def compute_oi_and_funding_regime(
     market_type: str = "futures",
 ) -> dict:
     """
-    Menghitung Matriks Open Interest & Funding Rate hanya bila data derivatif riil tersedia.
-    Pada mode Spot atau saat fallback ke Spot Mirror, tidak mengarang perubahan OI dari volume.
+    Menghitung Matriks Open Interest & Funding Rate dengan persistensi SQLite WAL
+    ber-timestamp (retensi >= 24 jam) untuk oi_change_4h_pct riil lintas restart.
     """
     f_sym = resolve_symbol(symbol, "futures")
     m_type = "spot" if str(market_type or "futures").lower().startswith("spot") else "futures"
@@ -263,6 +355,7 @@ def compute_oi_and_funding_regime(
             "derivatives_available": False,
             "open_interest": 0.0,
             "oi_change_4h_pct": 0.0,
+            "oi_window_minutes": 0.0,
             "price_change_ref_pct": round(float(quote.get("change_pct") or 0.0), 2),
             "oi_regime": "SPOT_MODE" if m_type == "spot" else "OI_UNAVAILABLE",
             "oi_description": (
@@ -276,12 +369,13 @@ def compute_oi_and_funding_regime(
             "squeeze_status": "UNAVAILABLE",
         }
 
-    with _orderflow_lock:
-        hist = _oi_history_cache.setdefault(f_sym, [])
-        hist.append((now_ts, price, current_oi))
-        if len(hist) > 60:
-            hist.pop(0)
-        oldest_ts, oldest_price, oldest_oi = hist[0]
+    # Simpan sampel OI ke SQLite WAL (retensi 24+ jam) dan ambil referensi 4 jam (14400 detik)
+    record_oi_sample(f_sym, price, current_oi, ts=now_ts)
+    ref = get_oi_reference(f_sym, target_window_sec=4.0 * 3600.0, now_ts=now_ts)
+
+    oldest_price = float(ref["price"]) if ref else price
+    oldest_oi = float(ref["oi"]) if ref else current_oi
+    oi_window_minutes = float(ref["elapsed_minutes"]) if ref else 0.0
 
     price_delta_pct = float(quote.get("change_pct") or 0.0)
     oi_delta_pct = 0.0
@@ -293,7 +387,7 @@ def compute_oi_and_funding_regime(
     # Matriks 4 Kuadran OI vs Harga
     if oi_delta_pct == 0.0:
         oi_regime = "OI_NEUTRAL_BASELINE"
-        oi_signal_desc = "Menunggu akumulasi snapshot Open Interest riil berikutnya"
+        oi_signal_desc = f"Menunggu akumulasi snapshot Open Interest riil ({oi_window_minutes:.0f}m terekam)"
     elif price_delta_pct >= 0 and oi_delta_pct >= 0:
         oi_regime = "NEW_LONG_BUILDUP"
         oi_signal_desc = "Strong Bullish Trend (Arus Modal Baru Masuk ke Posisi Long)"
@@ -326,6 +420,7 @@ def compute_oi_and_funding_regime(
         "derivatives_available": True,
         "open_interest": round(current_oi, 2),
         "oi_change_4h_pct": round(oi_delta_pct, 2),
+        "oi_window_minutes": oi_window_minutes,
         "price_change_ref_pct": round(price_delta_pct, 2),
         "oi_regime": oi_regime,
         "oi_description": oi_signal_desc,
@@ -405,9 +500,11 @@ def analyze_mexc_derivatives(
         "squeeze_status": oi_funding["squeeze_status"],
         "open_interest": oi_funding["open_interest"],
         "oi_change_4h_pct": oi_funding["oi_change_4h_pct"],
+        "oi_window_minutes": oi_funding.get("oi_window_minutes", 0.0),
         "oi_regime": oi_funding["oi_regime"],
         "oi_description": oi_funding["oi_description"],
         "obi_20_level": ob_metrics["obi_20_level"],
+        "obi_raw": ob_metrics.get("obi_raw", ob_metrics["obi_20_level"]),
         "obi_status": ob_metrics["obi_status"],
         "weighted_bid_vol_usdt": ob_metrics["weighted_bid_vol_usdt"],
         "weighted_ask_vol_usdt": ob_metrics["weighted_ask_vol_usdt"],
@@ -415,15 +512,17 @@ def analyze_mexc_derivatives(
         "top5_ask_depth_usdt": ob_metrics["top5_ask_depth_usdt"],
         "top5_depth_usdt": ob_metrics["top5_depth_usdt"],
         "max_zero_slippage_position_usdt": ob_metrics["max_zero_slippage_position_usdt"],
+        "estimated_slippage_pct": ob_metrics.get("estimated_slippage_pct", 0.02),
         "strongest_bid_wall": ob_metrics["strongest_bid_wall"],
         "strongest_ask_wall": ob_metrics["strongest_ask_wall"],
         "cvd_trend": cvd_metrics["cvd_trend"],
         "cvd_divergence": cvd_metrics["cvd_divergence"],
         "cvd_slope_norm": cvd_metrics["cvd_slope_norm"],
         "net_delta_last_10": cvd_metrics["net_delta_last_10"],
+        "cvd_method": cvd_metrics.get("cvd_method", "TRUE_TAKER_DELTA"),
         "orderflow_bias": bias,
         "orderflow_score": round(directional_score, 1),
-        "orderflow_strength": round(min(100.0, 50.0 + abs(directional_score) * 0.5), 1),
+        "orderflow_strength": round(min(100.0, abs(directional_score)), 1),
         "depth_source": depth.get("source", "LIVE_OK"),
         "timestamp": time.time(),
     }

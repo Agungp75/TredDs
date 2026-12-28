@@ -1,11 +1,25 @@
 import os
 from pydantic_settings import BaseSettings
 
+def _parse_cors_origins() -> list[str]:
+    raw = os.getenv("CORS_ORIGINS", "").strip()
+    if raw:
+        return [o.strip() for o in raw.split(",") if o.strip()]
+    return [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:4173",
+        "http://127.0.0.1:4173",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ]
+
+
 class Settings(BaseSettings):
-    PROJECT_NAME: str = "ATRED v3.0 — MEXC Crypto Quantitative & Derivatives Platform"
-    VERSION: str = "3.0.0"
+    PROJECT_NAME: str = "ATRED v3.1 — MEXC Crypto Quantitative & Derivatives Platform"
+    VERSION: str = "3.1.0"
     API_V1_STR: str = "/api"
-    BACKEND_CORS_ORIGINS: list[str] = ["*"]
+    BACKEND_CORS_ORIGINS: list[str] = _parse_cors_origins()
 
     # MEXC Native Endpoints & Live Mirror (Zero Synthetic Fallback)
     MEXC_CONTRACT_BASE_URL: str = os.getenv("MEXC_CONTRACT_BASE_URL", "https://contract.mexc.com/api/v1/contract")

@@ -22,7 +22,7 @@ export const api = {
     if (timeframe) params.timeframe = timeframe;
     if (strategy && strategy !== 'all') params.strategy = strategy;
     if (marketType) params.market_type = marketType;
-    const res = await apiClient.get('/screener', { params });
+    const res = await apiClient.get('/screener', { params, timeout: 60000 });
     return res.data;
   },
 
@@ -99,6 +99,7 @@ export const api = {
       model: payload.model,
       base_url: payload.baseUrl,
       period: payload.period || '15m',
+      market_type: payload.marketType || 'future',
     });
     return res.data;
   },

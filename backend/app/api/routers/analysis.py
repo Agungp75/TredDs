@@ -2,37 +2,11 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 from typing import Optional
 import asyncio
-import threading
-import time
 from app.core.config import settings
-from app.services.market_data import (
-    fetch_ohlcv,
-    get_asset_overview,
-    resolve_symbol,
-    df_data_status,
-    is_volume_meaningless,
-)
-from app.core.quantitative import (
-    calculate_rsi,
-    calculate_atr,
-    calculate_macd,
-    calculate_bollinger_bands,
-    check_volume_anomaly,
-    calculate_dynamic_tp_sl,
-    analyze_stochastic,
-    calculate_fibonacci,
-    calculate_target_zones,
-    build_confluence,
-    determine_comprehensive_signal,
-    calculate_signal_summary_and_backtest,
-    _dec,
-)
-from app.core.forecast import (
-    forecast_next_move,
-    apply_forward_plan,
-)
-from app.services.pattern_engine import detect_chart_patterns
-from app.services.mexc_orderflow import analyze_mexc_derivatives
+from app.core.signal_orchestrator import evaluate_unified_market_setup
+from app.core.state_store import get_ledger_stats
+from app.core.quantitative import calculate_atr, calculate_rsi, calculate_ema, _dec
+from app.services.market_data import fetch_ohlcv, resolve_symbol
 from app.services.dev_analytics import get_github_metrics
 from app.services.ai_summarizer import (
     generate_ai_analysis,
@@ -78,7 +52,7 @@ class FetchModelsRequest(BaseModel):
 
 
 class AIQueryRequest(BaseModel):
-    mode: str = "scalping"  # scalping, overview, swing, scenarios, chat
+    mode: str = "scalping"  # scalping, overview, swing, investing, scenarios, chat
     custom_prompt: Optional[str] = None
     provider: Optional[str] = None
     api_key: Optional[str] = None
@@ -88,8 +62,47 @@ class AIQueryRequest(BaseModel):
     market_type: Optional[str] = "future"
 
 
-_persistence_lock = threading.RLock()
-_signal_persistence_cache: dict = {}
+def _build_htf_technical_view(base_layer_1: dict, resolved_sym: str, market_type: str, target_tf: str) -> dict:
+    """
+    Fase 2.2: Menyediakan konteks teknikal HTF terpisah (4H untuk Swing, 1D untuk Investing)
+    agar rencana Swing & Investing tidak memakai ATR/swing skala 15 menit!
+    """
+    # 1. Cek apakah timeframe target sudah ada di mtf_context yang ter-cache
+    mtf = base_layer_1.get("mtf_context") or {}
+    for frame in mtf.get("frames", []):
+        if str(frame.get("timeframe", "")).lower() == target_tf:
+            return {
+                **base_layer_1,
+                "htf_override_timeframe": target_tf.upper(),
+                "atr": frame.get("atr", base_layer_1.get("atr")),
+                "rsi": frame.get("rsi", base_layer_1.get("rsi")),
+                "swing_high": frame.get("swing_high", base_layer_1.get("swing_high")),
+                "swing_low": frame.get("swing_low", base_layer_1.get("swing_low")),
+                "htf_trend_bias": frame.get("trend_bias", "NEUTRAL"),
+            }
+
+    # 2. Jika belum ada di mtf_context, tarik OHLCV target_tf (cached via fetch_ohlcv)
+    try:
+        htf_df = fetch_ohlcv(resolved_sym, interval=target_tf, limit=120, force_live=False, market_type=market_type)
+        if htf_df is not None and len(htf_df) >= 20:
+            h_s = htf_df.iloc[:-1] if len(htf_df) >= 25 else htf_df
+            c_last = float(h_s["Close"].iloc[-1])
+            dec = _dec(c_last)
+            ema50 = float(calculate_ema(h_s["Close"], min(50, len(h_s))).iloc[-1])
+            ema200 = float(calculate_ema(h_s["Close"], min(200, len(h_s))).iloc[-1])
+            trend_bias = "BULLISH" if c_last > ema50 >= ema200 else ("BEARISH" if c_last < ema50 <= ema200 else "NEUTRAL")
+            return {
+                **base_layer_1,
+                "htf_override_timeframe": target_tf.upper(),
+                "atr": round(float(calculate_atr(h_s, 14).iloc[-1]), dec),
+                "rsi": round(float(calculate_rsi(h_s["Close"], 14).iloc[-1]), 2),
+                "swing_high": round(float(h_s["High"].tail(40).max()), dec),
+                "swing_low": round(float(h_s["Low"].tail(40).min()), dec),
+                "htf_trend_bias": trend_bias,
+            }
+    except Exception:
+        pass
+    return base_layer_1
 
 
 @router.get("/ai/providers")
@@ -107,6 +120,15 @@ async def get_ai_providers():
         "default_model": settings.DEFAULT_AI_MODEL,
         "server_configured": configured_providers,
     }
+
+
+@router.get("/ledger/stats")
+async def get_signal_ledger_stats(
+    symbol: Optional[str] = Query(None, description="Opsional: filter simbol (misal BTC_USDT)"),
+):
+    """Statistik evaluasi out-of-sample Signal Ledger (Win Rate, Avg PnL, Brier Score)."""
+    sym = resolve_symbol(symbol, "futures") if symbol else None
+    return await asyncio.to_thread(get_ledger_stats, sym)
 
 
 @router.post("/ai/test-key")
@@ -139,95 +161,35 @@ async def get_provider_models(req: FetchModelsRequest):
 
 @router.post("/{symbol}/ai-query")
 async def query_ai_analysis(symbol: str, req: AIQueryRequest):
+    """
+    Sinkronisasi Snapshot AI & Grafik (Fase 1.2 & 4.2):
+    Memakai `evaluate_unified_market_setup` (Single Source of Truth yang sama persis
+    dengan GET /api/analysis/{symbol} dan Screener Stage 2).
+    """
     m_type = "spot" if str(req.market_type or "future").lower().startswith("spot") else "futures"
     resolved_sym = resolve_symbol(symbol, "futures")
     eff_period = req.period or "15m"
-    df = await asyncio.to_thread(fetch_ohlcv, resolved_sym, period=eff_period, market_type=m_type)
-    if df.empty or len(df) < 15:
+
+    bundle = await asyncio.to_thread(
+        evaluate_unified_market_setup,
+        resolved_sym,
+        timeframe=eff_period,
+        market_type=m_type,
+        use_cache=True,
+    )
+    if bundle is None:
         raise HTTPException(status_code=404, detail="Data time-series tidak ditemukan untuk simbol ini.")
 
-    overview, mexc_derivatives = await asyncio.gather(
-        asyncio.to_thread(get_asset_overview, resolved_sym, m_type),
-        asyncio.to_thread(analyze_mexc_derivatives, resolved_sym, df, eff_period, m_type),
-    )
-    data_status = df_data_status(df, resolved_sym, eff_period)
-    latest_close = float(df['Close'].iloc[-1])
-    dec = _dec(latest_close)
+    overview = bundle["overview"]
+    mexc_derivatives = bundle["mexc_derivatives"]
+    layer_1 = bundle["layer_1"]
 
-    rsi_s = calculate_rsi(df['Close'])
-    atr_s = calculate_atr(df)
-    macd_line, sig_line, hist = calculate_macd(df['Close'])
-    bb_upper, bb_mid, bb_lower = calculate_bollinger_bands(df['Close'])
-    vol_anomaly = False if is_volume_meaningless(resolved_sym) else check_volume_anomaly(df)
-    pattern_res = detect_chart_patterns(df)
-
-    swing_low = float(df['Low'].tail(40).min())
-    swing_high = float(df['High'].tail(40).max())
-    latest_atr = round(float(atr_s.iloc[-1]), dec)
-    latest_rsi = round(float(rsi_s.iloc[-1]), 2)
-
-    stoch_data = analyze_stochastic(df, 14, 3, 3)
-    fib_data = calculate_fibonacci(df, latest_atr)
-
-    comp_signal = determine_comprehensive_signal(
-        df=df,
-        pattern_res=pattern_res,
-        rsi_val=latest_rsi,
-        macd_hist=float(hist.iloc[-1]),
-        stoch_data=stoch_data,
-        fib_data=fib_data,
-        symbol=resolved_sym,
-        orderflow_data=mexc_derivatives,
-    )
-    trade_direction = comp_signal["direction"]
-    signal_type = comp_signal["signal_type"]
-    regime_context = comp_signal.get("regime_context", {})
-
-    tp_sl = calculate_dynamic_tp_sl(
-        breakout_price=latest_close,
-        pattern_height=pattern_res.get("pattern_height", latest_atr * 2),
-        swing_low=swing_low,
-        atr_14=latest_atr,
-        swing_high=swing_high,
-        signal_type=signal_type,
-        direction=trade_direction,
-        win_rate_pct=min(75.0, max(45.0, float(comp_signal.get("confidence", 58)))),
-        adx_val=float(regime_context.get("adx_14", 22.0)),
-        obi_val=float(mexc_derivatives.get("obi_20_level", 0.0)),
-        spread_pct=float(overview.get("spread_pct", 0.01)),
-        funding_rate_pct=float(mexc_derivatives.get("funding_rate_pct", 0.01)),
-        max_zero_slippage_usdt=float(mexc_derivatives.get("max_zero_slippage_position_usdt", 25000.0)),
-        df=df,
-        fib_data=fib_data,
-    )
-
-    layer_1 = {
-        "rsi": latest_rsi,
-        "atr": latest_atr,
-        "macd": {
-            "macd": round(float(macd_line.iloc[-1]), dec),
-            "signal": round(float(sig_line.iloc[-1]), dec),
-            "histogram": round(float(hist.iloc[-1]), dec),
-        },
-        "bollinger_bands": {
-            "upper": round(float(bb_upper.iloc[-1]), dec),
-            "middle": round(float(bb_mid.iloc[-1]), dec),
-            "lower": round(float(bb_lower.iloc[-1]), dec),
-        },
-        "stochastic": stoch_data,
-        "fibonacci": fib_data,
-        "pattern": pattern_res["pattern"],
-        "type": signal_type,
-        "direction": trade_direction,
-        "is_bearish": comp_signal["is_bearish"],
-        "confidence": comp_signal["confidence"],
-        "comp_signal": comp_signal,
-        "volume_anomaly": vol_anomaly,
-        "tp_sl": tp_sl,
-        "swing_high": swing_high,
-        "swing_low": swing_low,
-        "data_status": data_status,
-    }
+    # Untuk mode swing / investing, berikan konteks teknikal 4H / 1D terpisah (Fase 2.2)
+    tech_for_ai = layer_1
+    if req.mode == "swing":
+        tech_for_ai = await asyncio.to_thread(_build_htf_technical_view, layer_1, resolved_sym, m_type, "4h")
+    elif req.mode == "investing":
+        tech_for_ai = await asyncio.to_thread(_build_htf_technical_view, layer_1, resolved_sym, m_type, "1d")
 
     repo_target = CRYPTO_GITHUB_REPOS.get(resolved_sym, "bitcoin/bitcoin")
     dev_data = await get_github_metrics(repo_target)
@@ -235,7 +197,7 @@ async def query_ai_analysis(symbol: str, req: AIQueryRequest):
     result = await generate_ai_analysis(
         mode=req.mode,
         asset_data=overview,
-        technical_data=layer_1,
+        technical_data=tech_for_ai,
         dev_data=dev_data,
         macro_data=mexc_derivatives,
         custom_prompt=req.custom_prompt,
@@ -244,6 +206,15 @@ async def query_ai_analysis(symbol: str, req: AIQueryRequest):
         model=req.model,
         base_url=req.base_url,
     )
+    # Lampirkan execution_snapshot identik agar parity mudah diverifikasi
+    result["execution_snapshot"] = {
+        "direction": bundle["tp_sl"].get("direction"),
+        "entry": bundle["tp_sl"].get("maker_limit_entry"),
+        "sl": bundle["tp_sl"].get("sl"),
+        "tp1": bundle["tp_sl"].get("tp1"),
+        "tp2": bundle["tp_sl"].get("tp2"),
+        "trade_validity": bundle["tp_sl"].get("trade_validity"),
+    }
     return result
 
 
@@ -255,216 +226,31 @@ async def get_deep_analysis(
     market_type: str = Query("future", description="Market type: spot | future"),
 ):
     """
-    ATRED v3.0 3-Layer Deep Quantitative & MEXC Derivatives Engine:
-      - Layer 1: Robust Technicals (RANSAC Trendlines, SFP Stop-Hunt, Regime ADX+Hurst, BTC Gate, Stoch 14 3 3)
-      - Layer 2: MEXC Derivatives & Orderflow Microstructure (Funding Rate, OI Matrix, 20-Level OBI, CVD, Slippage Guard)
-      - Layer 3 & Execution: 0% Maker Fee Limit Entry, Split TP1/TP2, FAIR_PRICE SL, Net EV, Half-Kelly, Safe Max Leverage
+    ATRED v3.1 3-Layer Deep Quantitative & MEXC Derivatives Engine (Single Source of Truth):
+      - Menggunakan `evaluate_unified_market_setup` untuk 0% split-brain antar terminal, AI, dan screener.
     """
     m_type = "spot" if str(market_type or "future").lower().startswith("spot") else "futures"
     resolved_sym = resolve_symbol(symbol, "futures")
-    df = await asyncio.to_thread(fetch_ohlcv, resolved_sym, period=period, market_type=m_type)
-    if df.empty or len(df) < 15:
+
+    bundle = await asyncio.to_thread(
+        evaluate_unified_market_setup,
+        resolved_sym,
+        timeframe=period,
+        market_type=m_type,
+        use_cache=True,
+    )
+    if bundle is None:
         raise HTTPException(status_code=404, detail="Data time-series tidak ditemukan untuk simbol ini.")
 
-    overview, mexc_derivatives = await asyncio.gather(
-        asyncio.to_thread(get_asset_overview, resolved_sym, m_type),
-        asyncio.to_thread(analyze_mexc_derivatives, resolved_sym, df, period, m_type),
-    )
-    # Sinkronkan candle terakhir (berjalan) dengan harga live quote terbaru agar grafik langsung bergerak real-time!
-    live_quote_price = float(overview.get("price") or 0.0)
-    if live_quote_price > 0 and len(df) > 0:
-        last_idx = df.index[-1]
-        df.at[last_idx, "Close"] = live_quote_price
-        df.at[last_idx, "High"] = max(float(df.at[last_idx, "High"]), live_quote_price)
-        df.at[last_idx, "Low"] = min(float(df.at[last_idx, "Low"]), live_quote_price)
-
-    data_status = df_data_status(df, resolved_sym, period)
-    latest_close = float(df['Close'].iloc[-1])
-    dec = _dec(latest_close)
-
-    # ANTI-REPAINT & ANTI-FLIP-FLOP:
-    # Untuk timeframe multi-menit (5m, 15m, 30m, 1h, 4h, 1d), perhitungan indikator teknikal,
-    # pola chart, level Fibonacci, dan arah sinyal kuantitatif WAJIB berbasis candle yang SUDAH
-    # CONFIRMED CLOSE (df.iloc[:-1]). Candle berjalan (df.iloc[-1]) hanya digunakan untuk live ticker
-    # harga, deteksi sentuhan Entry Zone, invalidasi Stop Loss, atau Take Profit!
-    if period in ["5m", "15m", "30m", "1h", "4h", "1d"] and len(df) >= 20:
-        df_struct = df.iloc[:-1].copy()
-        struct_close = float(df_struct['Close'].iloc[-1])
-    else:
-        df_struct = df
-        struct_close = latest_close
-
-    # LAYER 1: Technical Indicators, RANSAC Pattern & SFP Detection (Confirmed Closed Structure)
-    rsi_s = calculate_rsi(df_struct['Close'])
-    atr_s = calculate_atr(df_struct)
-    macd_line, sig_line, hist = calculate_macd(df_struct['Close'])
-    bb_upper, bb_mid, bb_lower = calculate_bollinger_bands(df_struct['Close'])
-
-    latest_rsi = round(float(rsi_s.iloc[-1]), 2)
-    latest_atr = round(float(atr_s.iloc[-1]), dec)
-    vol_anomaly = False if is_volume_meaningless(resolved_sym) else check_volume_anomaly(df_struct)
-    pattern_res = detect_chart_patterns(df_struct)
-
-    swing_low = float(df_struct['Low'].tail(40).min())
-    swing_high = float(df_struct['High'].tail(40).max())
-
-    # Stochastic 14 3 3 & Fibonacci
-    stoch_data = analyze_stochastic(df_struct, 14, 3, 3)
-    fib_data = calculate_fibonacci(df_struct, latest_atr)
-
-    # Regime-Adaptive & BTC-Gated Comprehensive Signal
-    comp_signal = determine_comprehensive_signal(
-        df=df_struct,
-        pattern_res=pattern_res,
-        rsi_val=latest_rsi,
-        macd_hist=float(hist.iloc[-1]),
-        stoch_data=stoch_data,
-        fib_data=fib_data,
-        symbol=resolved_sym,
-        orderflow_data=mexc_derivatives,
-    )
-    raw_direction = comp_signal["direction"]
-    raw_score = comp_signal["score"]
-
-    # HYSTERESIS & ACTIVE SETUP PERSISTENCE:
-    # Mencegah sinyal berganti-ganti (flip-flop) antara menit 1 ke menit 5 saat harga berfluktuasi tipis intra-bar.
-    # Setup aktif hanya dibatalkan jika:
-    # 1. Stop Loss tersentuh oleh live tick (Invalidated)
-    # 2. Target TP2 tercapai (Completed)
-    # 3. Terjadi Reversal struktural ekstrem dengan keyakinan tinggi (|score| >= 30 berlawanan)
-    cache_key = (resolved_sym, m_type, period)
-    with _persistence_lock:
-        cached_setup = _signal_persistence_cache.get(cache_key)
-    live_high = float(df['High'].iloc[-1])
-    live_low = float(df['Low'].iloc[-1])
-
-    if cached_setup:
-        cached_dir = cached_setup["direction"]
-        cached_sl = float(cached_setup.get("sl", 0.0))
-        cached_tp1 = float(cached_setup.get("tp1", 0.0))
-        cached_tp2 = float(cached_setup.get("tp2", 0.0))
-        cached_entry = float(cached_setup.get("maker_limit_entry", latest_close))
-
-        is_sl_hit = (live_low <= cached_sl) if cached_dir == "LONG" else (live_high >= cached_sl)
-        is_tp1_hit = (
-            (live_high >= cached_tp1 or latest_close >= cached_tp1 - 0.15 * latest_atr)
-            if (cached_dir == "LONG" and cached_tp1 > 0)
-            else (
-                (live_low <= cached_tp1 or latest_close <= cached_tp1 + 0.15 * latest_atr)
-                if (cached_dir == "SHORT" and cached_tp1 > 0)
-                else False
-            )
-        )
-        is_tp2_hit = (live_high >= cached_tp2) if (cached_dir == "LONG" and cached_tp2 > 0) else ((live_low <= cached_tp2) if (cached_dir == "SHORT" and cached_tp2 > 0) else False)
-        is_entry_far_behind = abs(latest_close - cached_entry) >= 0.85 * max(latest_atr, latest_close * 0.002)
-
-        is_strong_reversal = (
-            (cached_dir == "LONG" and raw_score <= -25) or
-            (cached_dir == "SHORT" and raw_score >= 25)
-        )
-
-        # Jika target TP1/TP2 sudah tersentuh atau harga sudah lari jauh dari entry lama, perbarui sinyal!
-        if not is_sl_hit and not is_tp1_hit and not is_tp2_hit and not is_entry_far_behind and not is_strong_reversal:
-            trade_direction = cached_dir
-            signal_type = cached_setup.get("signal_type", comp_signal["signal_type"])
-            comp_signal["direction"] = cached_dir
-            comp_signal["is_bearish"] = (cached_dir == "SHORT")
-            comp_signal["signal_type"] = signal_type
-        else:
-            trade_direction = raw_direction
-            signal_type = comp_signal["signal_type"]
-    else:
-        trade_direction = raw_direction
-        signal_type = comp_signal["signal_type"]
-
-    regime_info = comp_signal.get("regime_context", {})
-    btc_gate = comp_signal.get("btc_gate", {})
-    sfp_info = comp_signal.get("sfp_info", pattern_res.get("sfp_info", {}))
-
-    # Execution & Risk Plan (Anti-Telat & Anti-Stop-Hunt, mengacu pada df penuh termasuk candle berjalan)
-    tp_sl = calculate_dynamic_tp_sl(
-        breakout_price=latest_close,
-        pattern_height=pattern_res.get("pattern_height", latest_atr * 2),
-        swing_low=swing_low,
-        atr_14=latest_atr,
-        swing_high=swing_high,
-        signal_type=signal_type,
-        direction=trade_direction,
-        win_rate_pct=min(76.0, max(45.0, float(comp_signal.get("confidence", 58)))),
-        adx_val=float(regime_info.get("adx_14", 22.0)),
-        obi_val=float(mexc_derivatives.get("obi_20_level", 0.0)),
-        spread_pct=float(overview.get("spread_pct", 0.01)),
-        funding_rate_pct=float(mexc_derivatives.get("funding_rate_pct", 0.01)),
-        max_zero_slippage_usdt=float(mexc_derivatives.get("max_zero_slippage_position_usdt", 25000.0)),
-        df=df,
-        fib_data=fib_data,
-        current_price=latest_close,
-    )
-
-    # -------------------------------------------------------------------------
-    # Forward Forecast Engine (Prediksi Fase Berikutnya / Area Ungu)
-    # Menggunakan df lengkap (termasuk candle live) agar ekstrem terbaru ikut terbaca.
-    # -------------------------------------------------------------------------
-    forecast = forecast_next_move(
-        df=df,
-        base_direction=trade_direction,
-        base_plan=tp_sl,
-        base_confidence=float(comp_signal.get("confidence", 58)),
-        timeframe=period,
-        horizon_bars=12,
-    )
-
-    # Jika setup lama terdeteksi stale (target sudah lewat) atau pasar berada di fase impulse/exhaustion baru,
-    # ganti rencana trading dengan forward plan yang selalu berada di masa depan.
-    if forecast.get("override_plan"):
-        tp_sl = apply_forward_plan(tp_sl, forecast, win_rate_pct=float(comp_signal.get("confidence", 58)))
-        trade_direction = tp_sl.get("direction", trade_direction)
-        signal_type = f"{trade_direction} ({forecast.get('phase_label')})"
-        comp_signal["direction"] = trade_direction
-        comp_signal["is_bearish"] = (trade_direction == "SHORT")
-        comp_signal["signal_type"] = signal_type
-
-    # Simpan/perbarui setup aktif ke persistence cache (thread-safe & bounded)
-    with _persistence_lock:
-        if len(_signal_persistence_cache) >= 256 and cache_key not in _signal_persistence_cache:
-            _signal_persistence_cache.pop(next(iter(_signal_persistence_cache)), None)
-        _signal_persistence_cache[cache_key] = {
-            "direction": trade_direction,
-            "signal_type": signal_type,
-            "sl": float(tp_sl.get("sl", 0.0)),
-            "tp1": float(tp_sl.get("tp1", 0.0)),
-            "tp2": float(tp_sl.get("tp2", 0.0)),
-            "entry_zone": tp_sl.get("entry_zone", {}),
-            "maker_limit_entry": float(tp_sl.get("maker_limit_entry", 0.0)),
-            "last_closed_candle_time": str(df_struct['Time'].iloc[-1]),
-            "updated_at": time.time(),
-            "phase": forecast.get("phase"),
-        }
-
-    # Circuit Breaker Enforcement: Jika data stale atau BTC Gate memblokir sinyal
-    if not data_status.get("is_tradable", True):
-        tp_sl["trade_validity"] = "HALTED_DATA_STALE"
-    elif comp_signal.get("btc_blocked"):
-        tp_sl["trade_validity"] = "BLOCKED_BY_BTC_DUMP"
-
-    target_zones = calculate_target_zones(
-        df_struct, latest_atr, trade_direction, struct_close, fib=fib_data
-    )
-    confluence = build_confluence(
-        df_struct, latest_rsi, float(hist.iloc[-1]), stoch_data, fib_data,
-        signal_type, trade_direction
-    )
-    signal_summary = calculate_signal_summary_and_backtest(
-        df=df_struct,
-        direction=trade_direction,
-        tp_sl=tp_sl,
-        stoch_data=stoch_data,
-        fib_data=fib_data,
-        pattern_res=pattern_res,
-        atr_val=latest_atr,
-        timeframe=period,
-    )
-    signal_summary["forecast"] = forecast
+    df = bundle["df"]
+    overview = bundle["overview"]
+    data_status = bundle["data_status"]
+    mexc_derivatives = bundle["mexc_derivatives"]
+    pattern_res = bundle["pattern_res"]
+    tp_sl = bundle["tp_sl"]
+    forecast = bundle["forecast"]
+    regime_context = bundle["regime_context"]
+    layer_1 = dict(bundle["layer_1"])
 
     def _format_time_value(t):
         try:
@@ -503,7 +289,6 @@ async def get_deep_analysis(
             ],
         }
 
-    # Map liquidity pool targets ke waktu candle nyata agar bisa dirender di chart
     liquidity_pools_timed = []
     for lp in pattern_res.get("liquidity_pool_targets", []):
         idx = min(max(0, int(lp.get("index", 0))), len(df) - 1)
@@ -512,61 +297,8 @@ async def get_deep_analysis(
             "time": _format_time_value(df['Time'].iloc[idx]),
         })
 
-    regime_context = {
-        "market_regime": regime_info.get("market_regime", "TRANSITIONAL"),
-        "adx_14": regime_info.get("adx_14", 20.0),
-        "plus_di": regime_info.get("plus_di", 20.0),
-        "minus_di": regime_info.get("minus_di", 20.0),
-        "hurst_exponent": regime_info.get("hurst_exponent", 0.50),
-        "trend_weight": regime_info.get("trend_weight", 0.50),
-        "oscillator_weight": regime_info.get("oscillator_weight", 0.50),
-        "description": regime_info.get("description", ""),
-        "btc_1h_regime": btc_gate.get("btc_1h_regime", "NEUTRAL"),
-        "alt_rs_vs_btc_pct": btc_gate.get("alt_rs_vs_btc_pct", 0.0),
-        "btc_gate_status": btc_gate.get("btc_gate_status", "PASS"),
-        "allow_alt_long": btc_gate.get("allow_alt_long", True),
-    }
-
-    layer_1 = {
-        "rsi": latest_rsi,
-        "atr": latest_atr,
-        "macd": {
-            "macd": round(float(macd_line.iloc[-1]), dec),
-            "signal": round(float(sig_line.iloc[-1]), dec),
-            "histogram": round(float(hist.iloc[-1]), dec),
-        },
-        "bollinger_bands": {
-            "upper": round(float(bb_upper.iloc[-1]), dec),
-            "middle": round(float(bb_mid.iloc[-1]), dec),
-            "lower": round(float(bb_lower.iloc[-1]), dec),
-        },
-        "stochastic": stoch_data,
-        "fibonacci": fib_data,
-        "targets": target_zones,
-        "confluence": confluence,
-        "signal_summary": signal_summary,
-        "price_zones": signal_summary.get("price_zones", []),
-        "backtest": signal_summary.get("backtest", {}),
-        "pattern": pattern_res["pattern"],
-        "wick_outliers_ignored": pattern_res.get("wick_outliers_ignored", 0),
-        "sfp_detected": pattern_res.get("sfp_detected", "NONE"),
-        "sfp_info": sfp_info,
-        "liquidity_pool_targets": liquidity_pools_timed,
-        "type": signal_type,
-        "direction": trade_direction,
-        "is_bearish": comp_signal["is_bearish"],
-        "confidence": comp_signal["confidence"],
-        "comp_signal": comp_signal,
-        "candlestick_patterns": pattern_res.get("candlestick_patterns", []),
-        "volume_anomaly": vol_anomaly,
-        "tp_sl": tp_sl,
-        "trendlines": trendlines_data,
-        "swing_high": swing_high,
-        "swing_low": swing_low,
-        "regime_context": regime_context,
-        "forecast": forecast,
-        "data_status": data_status,
-    }
+    layer_1["trendlines"] = trendlines_data
+    layer_1["liquidity_pool_targets"] = liquidity_pools_timed
 
     repo_target = CRYPTO_GITHUB_REPOS.get(resolved_sym, "bitcoin/bitcoin")
     if light:
@@ -593,11 +325,16 @@ async def get_deep_analysis(
     }
 
     if not light:
+        # Data HTF terpisah 4H untuk Swing & 1D untuk Investing (Fase 2.2)
+        swing_tech, invest_tech = await asyncio.gather(
+            asyncio.to_thread(_build_htf_technical_view, layer_1, resolved_sym, m_type, "4h"),
+            asyncio.to_thread(_build_htf_technical_view, layer_1, resolved_sym, m_type, "1d"),
+        )
         ai_summary, scalping_analysis, swing_analysis, investing_analysis, scenarios_analysis = await asyncio.gather(
             generate_ai_analysis(mode="overview", asset_data=overview, technical_data=layer_1, dev_data=dev_data, macro_data=mexc_derivatives),
             generate_ai_analysis(mode="scalping", asset_data=overview, technical_data=layer_1, dev_data=dev_data, macro_data=mexc_derivatives),
-            generate_ai_analysis(mode="swing", asset_data=overview, technical_data=layer_1, dev_data=dev_data, macro_data=mexc_derivatives),
-            generate_ai_analysis(mode="investing", asset_data=overview, technical_data=layer_1, dev_data=dev_data, macro_data=mexc_derivatives),
+            generate_ai_analysis(mode="swing", asset_data=overview, technical_data=swing_tech, dev_data=dev_data, macro_data=mexc_derivatives),
+            generate_ai_analysis(mode="investing", asset_data=overview, technical_data=invest_tech, dev_data=dev_data, macro_data=mexc_derivatives),
             generate_ai_analysis(mode="scenarios", asset_data=overview, technical_data=layer_1, dev_data=dev_data, macro_data=mexc_derivatives),
         )
 
@@ -614,6 +351,7 @@ async def get_deep_analysis(
             "halt_reason": data_status.get("halt_reason"),
         },
         "regime_context": regime_context,
+        "mtf_context": bundle["mtf_context"],
         "layer1_technical": layer_1,
         "layer2_mexc_derivatives": mexc_derivatives,
         "execution_plan": tp_sl,

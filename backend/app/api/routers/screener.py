@@ -8,33 +8,17 @@ from app.services.market_data import (
     DEFAULT_ASSETS,
     fetch_all_mexc_tickers,
     fetch_ohlcv,
-    is_volume_meaningless,
-    df_data_status,
     resolve_symbol,
 )
-from app.core.quantitative import (
-    calculate_rsi,
-    calculate_atr,
-    check_volume_anomaly,
-    calculate_dynamic_tp_sl,
-    calculate_macd,
-    analyze_stochastic,
-    calculate_fibonacci,
-    determine_comprehensive_signal,
-    _dec,
-)
-from app.services.pattern_engine import detect_chart_patterns
-from app.services.mexc_orderflow import (
-    compute_oi_and_funding_regime,
-    compute_cvd_metrics,
-)
+from app.core.quantitative import _dec, check_btc_gate
+from app.core.signal_orchestrator import evaluate_unified_market_setup
 from app.services.similarity_engine import compute_similarity
 
 router = APIRouter(prefix="/screener", tags=["MEXC Two-Stage Screener"])
 
 _screener_lock = threading.RLock()
 _SCREENER_CACHE = {}
-_CACHE_TTL = 18.0
+_CACHE_TTL = 30.0
 _CORR_CACHE: dict[str, tuple[dict, float]] = {}
 
 
@@ -95,80 +79,57 @@ def _select_stage1_funnel_candidates(max_candidates: int = 24) -> list[tuple[str
 
 def _process_asset(item_tuple, timeframe: str = "15m", market_type: str = "future"):
     """
-    STAGE 2 (Deep Quant Scan per Kandidat):
-    Menghitung Layer 1 (RANSAC Pattern, SFP, Regime, BTC Gate), Layer 2 (OI Matrix, Funding Squeeze, CVD),
-    Layer 3 (Similarity Edge), dan Execution Engine (0% Maker Fee, Net EV%, Half-Kelly).
-    Memisahkan perhitungan Spot vs Future secara akurat.
+    STAGE 2 (Full Parity Deep Quant Scan per Kandidat — Fase 1.2):
+    Memanggil `evaluate_unified_market_setup` (Single Source of Truth yang sama persis
+    dengan Quant Terminal & AI Query), menggunakan Orderflow L2 MEXC ASLI (tanpa pemalsuan OBI),
+    anti-repaint candle closed, Filter MTF, Mode WAIT, dan Layer 3 Similarity 600 bar.
     """
     symbol, meta, ticker_data = item_tuple
     m_type = "spot" if str(market_type or "future").lower().startswith("spot") else "futures"
     try:
-        df = fetch_ohlcv(symbol, period=timeframe, force_live=True, limit=160, market_type=m_type)
+        # Jalankan orkestrator tunggal (Single Source of Truth -> 100% Parity dengan GET /analysis/{symbol})
+        bundle = evaluate_unified_market_setup(
+            symbol=symbol,
+            timeframe=timeframe,
+            market_type=m_type,
+            include_mtf=True,
+            persist_state=True,
+            use_cache=True,
+        )
     except Exception:
-        df = None
+        bundle = None
 
-    if df is None or df.empty or len(df) < 20:
+    if bundle is None:
         return None
 
-    data_status = df_data_status(df, symbol, timeframe)
+    df = bundle["df"]
+    df_struct = bundle["df_struct"]
+    data_status = bundle["data_status"]
     data_source = data_status.get("data_source", "live")
+    mexc_deriv = bundle["mexc_derivatives"]
+    comp_sig = bundle["comp_signal"]
+    tpsl = bundle["tp_sl"]
+    pattern_res = bundle["pattern_res"]
+    regime_ctx = bundle["regime_context"]
+    layer_1 = bundle["layer_1"]
+    btc_gate = comp_sig.get("btc_gate", {})
 
-    latest_close = float(df['Close'].iloc[-1])
+    latest_close = float(df["Close"].iloc[-1])
     dec = _dec(latest_close)
-    prev_close = float(df['Close'].iloc[-2]) if len(df) > 1 else latest_close
+    prev_close = float(df["Close"].iloc[-2]) if len(df) > 1 else latest_close
 
-    # Gunakan perubahan 24h dari ticker MEXC jika tersedia, fallback ke candle change
     if ticker_data and "riseFallRate" in ticker_data:
         change_pct = round(float(ticker_data.get("riseFallRate", 0.0)) * 100.0, 2)
     else:
         change_pct = round(((latest_close - prev_close) / prev_close) * 100.0, 2) if prev_close else 0.0
 
-    rsi_series = calculate_rsi(df['Close'])
-    latest_rsi = round(float(rsi_series.iloc[-1]), 1) if not rsi_series.empty else 50.0
-
-    atr_series = calculate_atr(df)
-    latest_atr = round(float(atr_series.iloc[-1]), dec) if not atr_series.empty else (latest_close * 0.01)
-
-    _, _, hist_series = calculate_macd(df['Close'])
-    macd_hist = float(hist_series.iloc[-1]) if not hist_series.empty else 0.0
-
-    vol_anomaly = False if is_volume_meaningless(symbol) else check_volume_anomaly(df)
-    pattern_res = detect_chart_patterns(df)
-
-    swing_low = float(df['Low'].tail(15).min())
-    swing_high = float(df['High'].tail(15).max())
-
-    stoch_data = analyze_stochastic(df, 14, 3, 3)
-    fib_data = calculate_fibonacci(df, latest_atr)
-
-    # Layer 2 fast microstructure (OI Matrix, Funding Squeeze, CVD)
-    deriv_avail = bool(ticker_data.get("derivatives_available", False)) if (ticker_data and m_type == "futures") else False
-    quote_proxy = {
-        "price": latest_close,
-        "open_interest": float(ticker_data.get("holdVol") or 0.0) if (ticker_data and deriv_avail) else 0.0,
-        "funding_rate": float(ticker_data.get("fundingRate") or 0.0) if (ticker_data and deriv_avail) else 0.0,
-        "derivatives_available": deriv_avail,
-        "change_pct": change_pct,
-    }
-    oi_funding = compute_oi_and_funding_regime(symbol, quote_proxy, df, market_type=m_type)
-    cvd_info = compute_cvd_metrics(df)
-
-    comp_sig = determine_comprehensive_signal(
-        df=df,
-        pattern_res=pattern_res,
-        rsi_val=latest_rsi,
-        macd_hist=macd_hist,
-        stoch_data=stoch_data,
-        fib_data=fib_data,
-        symbol=symbol,
-    )
-    direction = comp_sig["direction"]
+    direction = tpsl.get("direction", comp_sig["direction"])
     signal_type = comp_sig["signal_type"]
-    regime_ctx = comp_sig.get("regime_context", {})
-    btc_gate = comp_sig.get("btc_gate", {})
     sfp_detected = pattern_res.get("sfp_detected", "NONE")
+    vol_anomaly = bool(layer_1.get("volume_anomaly", False))
+    latest_rsi = float(layer_1.get("rsi", 50.0))
 
-    # Layer 3 Historical Similarity (summary_only)
+    # Layer 3 Historical Similarity (ringan pada df_struct; quality gate >= 0.70)
     hist_signal = {
         "verdict": "NEUTRAL",
         "statistical_verdict": "NEUTRAL (NO STATISTICAL EDGE)",
@@ -176,14 +137,15 @@ def _process_asset(item_tuple, timeframe: str = "15m", market_type: str = "futur
         "probability_up": 0.5,
         "p_value": 1.0,
         "is_statistically_significant": False,
+        "sample_size": 0,
+        "analog_quality": "INSUFFICIENT_ANALOGS",
         "data_source": data_source,
     }
-    win_rate_est = float(comp_sig.get("confidence", 58))
     try:
         summ = compute_similarity(
-            df,
+            df_struct,
             timeframe=timeframe,
-            probe_lengths=[15, 30],
+            probe_lengths=[30],
             top_k=15,
             min_separation=8,
             data_source=data_source,
@@ -197,70 +159,66 @@ def _process_asset(item_tuple, timeframe: str = "15m", market_type: str = "futur
                 "probability_up": summ["probability_up"],
                 "p_value": summ.get("p_value", 1.0),
                 "is_statistically_significant": summ.get("is_statistically_significant", False),
-                "sample_size": summ.get("sample_size", 15),
+                "sample_size": summ.get("sample_size", 0),
+                "qualified_analogs": summ.get("qualified_analogs", 0),
+                "analog_quality": summ.get("analog_quality", "OK"),
                 "data_source": data_source,
             }
-            prob_for_dir = summ["probability_up"] if direction == "LONG" else (1.0 - summ["probability_up"])
-            win_rate_est = max(46.0, min(78.0, prob_for_dir * 100.0 * 0.6 + win_rate_est * 0.4))
     except Exception:
         pass
 
-    tpsl = calculate_dynamic_tp_sl(
-        breakout_price=latest_close,
-        pattern_height=pattern_res.get("pattern_height", latest_atr * 2),
-        swing_low=swing_low,
-        atr_14=latest_atr,
-        swing_high=swing_high,
-        signal_type=signal_type,
-        direction=direction,
-        win_rate_pct=win_rate_est,
-        adx_val=float(regime_ctx.get("adx_14", 22.0)),
-        obi_val=0.15 if "BULLISH" in cvd_info["cvd_trend"] else (-0.15 if "BEARISH" in cvd_info["cvd_trend"] else 0.0),
-        spread_pct=0.01,
-        funding_rate_pct=oi_funding["funding_rate_pct"],
-    )
-
-    # --- Formula Baru Opportunity Score v3.0 ---
-    # Opportunity Score = 0.30*(Technical) + 0.30*(Orderflow/OI) + 0.25*(Stat Edge/EV) + 0.15*(BTC RS)
-    tech_component = min(100.0, max(25.0, 50.0 + abs(comp_sig["score"]) * 0.5 + (12.0 if sfp_detected != "NONE" else 0.0)))
-
-    of_component = 55.0
-    if (direction == "LONG" and oi_funding["oi_regime"] == "NEW_LONG_BUILDUP") or (
-        direction == "SHORT" and oi_funding["oi_regime"] == "NEW_SHORT_BUILDUP"
-    ):
-        of_component += 25.0
-    if "SQUEEZE" in oi_funding["squeeze_status"] or oi_funding["funding_regime"] != "NEUTRAL_FUNDING":
-        of_component += 15.0
-    if ("BULLISH" in cvd_info["cvd_trend"] and direction == "LONG") or (
-        "BEARISH" in cvd_info["cvd_trend"] and direction == "SHORT"
-    ):
-        of_component += 12.0
-    of_component = min(100.0, of_component)
-
+    # --- Formula Opportunity Score v3.1 (menghargai sinyal aktif vs NEUTRAL/WAIT) ---
     ev_pct = float(tpsl.get("net_expected_value_pct", 0.0))
-    ev_component = min(100.0, max(20.0, 50.0 + ev_pct * 45.0 + (15.0 if hist_signal["is_statistically_significant"] else 0.0)))
+    if direction == "NEUTRAL":
+        # Aset dalam mode WAIT mendapat skor moderat-rendah agar sinyal aktif ber-edge selalu di atas
+        opportunity_score = max(10, min(48, int(round(20 + abs(comp_sig["score"]) * 0.45))))
+    else:
+        tech_component = min(100.0, max(20.0, 40.0 + abs(comp_sig["score"]) * 0.55 + (12.0 if sfp_detected != "NONE" else 0.0)))
 
-    rs_val = float(btc_gate.get("alt_rs_vs_btc_pct", 0.0))
-    rs_component = min(100.0, max(20.0, 60.0 + (rs_val * 8.0 if direction == "LONG" else -rs_val * 8.0)))
-    if comp_sig.get("btc_blocked"):
-        rs_component = 15.0
+        of_component = 50.0
+        oi_reg = mexc_deriv.get("oi_regime", "OI_UNAVAILABLE")
+        if (direction == "LONG" and oi_reg == "NEW_LONG_BUILDUP") or (
+            direction == "SHORT" and oi_reg == "NEW_SHORT_BUILDUP"
+        ):
+            of_component += 25.0
+        if "SQUEEZE" in str(mexc_deriv.get("squeeze_status", "")) or mexc_deriv.get("funding_regime") not in ("NEUTRAL_FUNDING", "UNAVAILABLE"):
+            of_component += 12.0
+        cvd_tr = str(mexc_deriv.get("cvd_trend", "NEUTRAL"))
+        if ("BULLISH" in cvd_tr and direction == "LONG") or ("BEARISH" in cvd_tr and direction == "SHORT"):
+            of_component += 12.0
+        obi_v = float(mexc_deriv.get("obi_20_level", 0.0))
+        if (obi_v > 0.15 and direction == "LONG") or (obi_v < -0.15 and direction == "SHORT"):
+            of_component += 10.0
+        of_component = min(100.0, of_component)
 
-    opportunity_score = int(round(
-        0.30 * tech_component
-        + 0.30 * of_component
-        + 0.25 * ev_component
-        + 0.15 * rs_component
-    ))
-    opportunity_score = max(15, min(99, opportunity_score))
+        ev_component = min(100.0, max(15.0, 45.0 + ev_pct * 45.0 + (15.0 if hist_signal["is_statistically_significant"] else 0.0)))
+        if tpsl.get("trade_validity") in ("NO_EDGE", "SKIP_LOW_EV", "CONFLICT_WAIT"):
+            ev_component = min(ev_component, 35.0)
 
-    # Tagging kategori strategi untuk 4 Tab Screener v3.0
+        rs_val = float(btc_gate.get("alt_rs_vs_btc_pct", 0.0))
+        rs_component = min(100.0, max(15.0, 55.0 + (rs_val * 8.0 if direction == "LONG" else -rs_val * 8.0)))
+        if comp_sig.get("btc_blocked"):
+            rs_component = 15.0
+
+        opportunity_score = int(round(
+            0.30 * tech_component
+            + 0.30 * of_component
+            + 0.25 * ev_component
+            + 0.15 * rs_component
+        ))
+        opportunity_score = max(15, min(99, opportunity_score))
+
     is_squeeze = (
-        oi_funding["funding_regime"] in ("SHORT_SQUEEZE_FUEL", "OVERCROWDED_LONG_RISK", "HEAVY_SHORT_BIAS")
-        or oi_funding["oi_regime"] in ("SHORT_COVERING_RALLY", "LONG_CAPITULATION")
-        or abs(oi_funding["funding_rate_pct"]) >= 0.015
+        mexc_deriv.get("funding_regime") in ("SHORT_SQUEEZE_FUEL", "OVERCROWDED_LONG_RISK", "HEAVY_SHORT_BIAS")
+        or mexc_deriv.get("oi_regime") in ("SHORT_COVERING_RALLY", "LONG_CAPITULATION")
+        or abs(float(mexc_deriv.get("funding_rate_pct", 0.0))) >= 0.015
     )
     is_sfp = sfp_detected in ("BULLISH_SFP", "BEARISH_SFP") or vol_anomaly
-    is_high_ev = tpsl["trade_validity"] == "EXECUTABLE_HIGH_EDGE" and ev_pct >= 0.20
+    is_high_ev = (
+        direction in ("LONG", "SHORT")
+        and tpsl.get("trade_validity") == "EXECUTABLE_HIGH_EDGE"
+        and ev_pct >= 0.15
+    )
 
     vol_24h_usdt = float(ticker_data.get("amount24") or df['Volume'].iloc[-1]) if ticker_data else float(df['Volume'].iloc[-1])
 
@@ -274,16 +232,19 @@ def _process_asset(item_tuple, timeframe: str = "15m", market_type: str = "futur
         "fair_price": round(float(ticker_data.get("fairPrice") or latest_close), dec) if ticker_data else round(latest_close, dec),
         "change_pct": change_pct,
         "volume": round(vol_24h_usdt, 2),
-        "volume_sma": round(float(df['Volume'].tail(20).mean()) if len(df) >= 20 else float(df['Volume'].mean()), 2),
+        "volume_sma": round(float(df_struct['Volume'].tail(20).mean()) if len(df_struct) >= 20 else float(df_struct['Volume'].mean()), 2),
         "rsi": latest_rsi,
         "pattern": pattern_res["pattern"],
         "wick_outliers_ignored": pattern_res.get("wick_outliers_ignored", 0),
         "sfp_detected": sfp_detected,
         "signal": signal_type,
         "direction": direction,
-        "is_bearish": comp_sig["is_bearish"],
+        "is_bearish": (direction == "SHORT"),
+        "is_neutral": (direction == "NEUTRAL"),
         "volume_anomaly": vol_anomaly,
         "score": opportunity_score,
+        "signal_strength": comp_sig.get("signal_strength", 0),
+        "alignment_pct": comp_sig.get("alignment_pct", 0),
         "entry": tpsl["maker_limit_entry"],
         "maker_limit_entry": tpsl["maker_limit_entry"],
         "aggressive_market_entry": tpsl["aggressive_market_entry"],
@@ -296,23 +257,29 @@ def _process_asset(item_tuple, timeframe: str = "15m", market_type: str = "futur
         "risk_reward": f"1:{tpsl['net_rr_after_mexc_fees']}",
         "net_rr": tpsl["net_rr_after_mexc_fees"],
         "net_ev_pct": ev_pct,
+        "calibrated_win_prob_pct": tpsl.get("calibrated_win_prob_pct", 50.0),
         "trade_validity": tpsl["trade_validity"],
         "safe_max_leverage": tpsl["position_sizing"]["safe_max_leverage"],
         "half_kelly_pct": tpsl["position_sizing"]["half_kelly_capital_fraction_pct"],
-        "confidence": comp_sig["confidence"],
+        "confidence": comp_sig["signal_strength"],
         "market_regime": regime_ctx.get("market_regime", "TRANSITIONAL"),
+        "hurst_regime": regime_ctx.get("hurst_regime", "RANDOM_WALK"),
         "adx_14": regime_ctx.get("adx_14", 20.0),
         "hurst_exponent": regime_ctx.get("hurst_exponent", 0.50),
+        "mtf_bias": regime_ctx.get("mtf_bias", "NEUTRAL"),
         "btc_gate_status": btc_gate.get("btc_gate_status", "PASS"),
         "alt_rs_vs_btc_pct": btc_gate.get("alt_rs_vs_btc_pct", 0.0),
         "mexc_derivatives": {
-            "funding_rate_pct": oi_funding["funding_rate_pct"],
-            "funding_regime": oi_funding["funding_regime"],
-            "oi_regime": oi_funding["oi_regime"],
-            "oi_change_4h_pct": oi_funding["oi_change_4h_pct"],
-            "squeeze_status": oi_funding["squeeze_status"],
-            "cvd_trend": cvd_info["cvd_trend"],
-            "cvd_divergence": cvd_info["cvd_divergence"],
+            "funding_rate_pct": mexc_deriv.get("funding_rate_pct", 0.0),
+            "funding_regime": mexc_deriv.get("funding_regime", "UNAVAILABLE"),
+            "oi_regime": mexc_deriv.get("oi_regime", "OI_UNAVAILABLE"),
+            "oi_change_4h_pct": mexc_deriv.get("oi_change_4h_pct", 0.0),
+            "squeeze_status": mexc_deriv.get("squeeze_status", "UNAVAILABLE"),
+            "obi_20_level": mexc_deriv.get("obi_20_level", 0.0),
+            "obi_status": mexc_deriv.get("obi_status", "BALANCED_BOOK"),
+            "cvd_trend": mexc_deriv.get("cvd_trend", "NEUTRAL"),
+            "cvd_divergence": mexc_deriv.get("cvd_divergence", "NONE"),
+            "cvd_method": mexc_deriv.get("cvd_method", "TRUE_TAKER_DELTA"),
         },
         "strategy_tags": {
             "is_squeeze": is_squeeze,
@@ -355,8 +322,14 @@ async def get_screener_opportunities(
 
     candidates = _select_stage1_funnel_candidates(max_candidates=24)
 
+    # Pre-warm BTC Gate cache sekali sebelum fan-out paralel agar 24 worker tidak balapan fetch BTC
+    try:
+        check_btc_gate(None, "ETH_USDT", timeframe=tf)
+    except Exception:
+        pass
+
     results = []
-    max_workers = min(10, len(candidates)) if candidates else 1
+    max_workers = min(14, len(candidates)) if candidates else 1
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = {executor.submit(_process_asset, it, tf, m_type): it for it in candidates}
         for future in as_completed(futures):

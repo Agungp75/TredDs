@@ -25,10 +25,12 @@ export default function SignalSummaryPanel({
   const backtest = summary.backtest || technicalData?.backtest || {};
   const forecast = technicalData?.forecast || summary.forecast || {};
 
-  const isShort = Boolean(
-    summary.direction === 'SHORT' ||
-    tpSl.direction === 'SHORT' ||
-    technicalData?.direction === 'SHORT' ||
+  const resolvedDir = String(
+    summary.direction || tpSl.direction || technicalData?.direction || 'NEUTRAL'
+  ).toUpperCase();
+  const isNeutral = resolvedDir === 'NEUTRAL' || Boolean(technicalData?.is_neutral || tpSl.is_neutral);
+  const isShort = !isNeutral && Boolean(
+    resolvedDir === 'SHORT' ||
     technicalData?.is_bearish
   );
 
@@ -247,7 +249,9 @@ export default function SignalSummaryPanel({
           {/* Arah */}
           <div
             className={`p-3.5 rounded-2xl border clay-pill flex flex-col justify-between ${
-              isShort
+              isNeutral
+                ? 'bg-[#241e11] border-[#e6b34b]/25'
+                : isShort
                 ? 'bg-error-container border-error/25'
                 : 'bg-tertiary-container border-tertiary/25'
             }`}
@@ -255,11 +259,19 @@ export default function SignalSummaryPanel({
             <span className="text-[10px] uppercase text-on-surface-variant font-semibold">Arah Sinyal</span>
             <div
               className={`text-sm font-black mt-1 flex items-center gap-1 ${
-                isShort ? 'text-error' : 'text-tertiary'
+                isNeutral ? 'text-[#e6b34b]' : isShort ? 'text-error' : 'text-tertiary'
               }`}
             >
-              {isShort ? <TrendingDown className="w-4 h-4" /> : <TrendingUp className="w-4 h-4" />}
-              <span>{isShort ? 'SHORT (Bearish)' : 'LONG (Bullish)'}</span>
+              {isNeutral ? (
+                <Clock className="w-4 h-4" />
+              ) : isShort ? (
+                <TrendingDown className="w-4 h-4" />
+              ) : (
+                <TrendingUp className="w-4 h-4" />
+              )}
+              <span>
+                {isNeutral ? 'WAIT (Neutral)' : isShort ? 'SHORT (Bearish)' : 'LONG (Bullish)'}
+              </span>
             </div>
           </div>
 

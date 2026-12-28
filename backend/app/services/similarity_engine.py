@@ -184,7 +184,9 @@ def _score_from_distance(dist: float) -> float:
 def _zscore_euclidean(a: np.ndarray, b: np.ndarray) -> float:
     za = _zscore(a)
     zb = _zscore(b)
-    dist = float(np.linalg.norm(za - zb))
+    n = max(len(za), 1)
+    # RMSE ternormalisasi panjang probe agar skor invarian di 15 / 30 / 60 bar
+    dist = float(np.linalg.norm(za - zb) / np.sqrt(n))
     return _score_from_distance(dist)
 
 
@@ -198,16 +200,27 @@ def _pearson_similarity(a: np.ndarray, b: np.ndarray) -> float:
     return float((r + 1.0) / 2.0)
 
 
-def _dtw_distance(a: np.ndarray, b: np.ndarray, band_ratio: float = 0.1) -> float:
+def _dtw_distance(
+    a: np.ndarray,
+    b: np.ndarray,
+    band_ratio: float = 0.1,
+    scale_invariant: bool = True,
+) -> float:
     """
-    Dynamic Time Warping dengan Sakoe-Chiba band.
-    Mengembalikan jarak DTW (non-negatif).
+    Dynamic Time Warping dengan Sakoe-Chiba band (RMSE-normalized & scale/shift-invariant).
+    Jika kedua deret bernilai positif murni (misal kurva harga mentah P vs P * 1.8),
+    keduanya dinormalisasi secara lokal ke titik awal masing-masing ((x / x[0] - 1) * 100)
+    sehingga DTW(P, P * 1.8) == 0.0 (bebas bias baseline global).
     """
     a = np.asarray(a, dtype=float)
     b = np.asarray(b, dtype=float)
     n, m = len(a), len(b)
     if n == 0 or m == 0:
         return float('inf')
+
+    if scale_invariant and np.all(a > 0.0) and np.all(b > 0.0):
+        a = _normalize_price(a)
+        b = _normalize_price(b)
 
     band = max(1, int(min(n, m) * band_ratio))
     dtw = np.full((n + 1, m + 1), np.inf)
@@ -220,16 +233,16 @@ def _dtw_distance(a: np.ndarray, b: np.ndarray, band_ratio: float = 0.1) -> floa
             cost = (a[i - 1] - b[j - 1]) ** 2
             dtw[i, j] = cost + min(dtw[i - 1, j], dtw[i, j - 1], dtw[i - 1, j - 1])
 
-    return float(np.sqrt(dtw[n, m]))
+    return float(np.sqrt(dtw[n, m] / max(n, m)))
 
 
-def _method_score(method: str, a: np.ndarray, b: np.ndarray) -> float:
+def _method_score(method: str, a: np.ndarray, b: np.ndarray, scale_invariant: bool = False) -> float:
     if method == "zscore_euclidean":
         return _zscore_euclidean(a, b)
     if method == "pearson":
         return _pearson_similarity(a, b)
     if method == "dtw_sakoe_chiba":
-        return _score_from_distance(_dtw_distance(a, b))
+        return _score_from_distance(_dtw_distance(a, b, scale_invariant=scale_invariant))
     return 0.0
 
 
@@ -283,7 +296,7 @@ def _pearson_vec_matrix(W: np.ndarray, p: np.ndarray) -> np.ndarray:
 
 
 def _zscore_euclid_vec_matrix(W: np.ndarray, p: np.ndarray) -> np.ndarray:
-    """Jarak Euclid (z-score) tervektorisasi -> skor di [0,1]."""
+    """Jarak Euclid (z-score RMSE ternormalisasi panjang) tervektorisasi -> skor di [0,1]."""
     Wc = W - W.mean(axis=1, keepdims=True)
     Wstd = W.std(axis=1)
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -293,7 +306,7 @@ def _zscore_euclid_vec_matrix(W: np.ndarray, p: np.ndarray) -> np.ndarray:
     pstd = p.std()
     prow = pc / pstd if pstd > 1e-12 else pc
 
-    dist = np.linalg.norm(cols - prow, axis=1)
+    dist = np.linalg.norm(cols - prow, axis=1) / np.sqrt(max(len(p), 1))
     dist = np.nan_to_num(dist, nan=1e9, posinf=1e9)
     return 1.0 / (1.0 + dist)
 
@@ -326,28 +339,30 @@ def _find_segments_for_probe(features, probe_len, top_k, min_separation,
     if pool_end - probe_len < 0:
         return []
 
-    price_norm_all = _normalize_price(closes)
-
     # Pre-filter Rezim Makro EMA-200 (Bull Regime vs Bear Regime)
     ema200 = pd.Series(closes).ewm(span=min(200, max(50, n // 2)), adjust=False).mean().to_numpy(dtype=float)
     probe_bull_regime = bool(closes[-1] >= ema200[-1])
 
-    # Probe vectors
+    # Probe vectors (selalu dinormalisasi lokal mulai 0.0%)
     price_p = _normalize_price(closes[p_s:n])
     vol_p = vol_feat[p_s:n]
     rsi_p = rsi_norm[p_s:n]
     macd_p = macd_norm[p_s:n]
     atr_p = atr_norm[p_s:n]
 
-    # Matriks kandidat (semua window sebelum pool_end)
-    W_price = _sliding_matrix(price_norm_all[:pool_end], probe_len)
+    # Matriks kandidat harga: NORMALISASI LOKAL PER BARIS terhadap bar pertamanya sendiri
+    # W_local[i, j] = (W_raw[i, j] / W_raw[i, 0] - 1.0) * 100.0 -> 100% shift-invariant untuk DTW!
+    W_raw = _sliding_matrix(closes[:pool_end], probe_len)
     W_vol = _sliding_matrix(vol_feat[:pool_end], probe_len)
     W_rsi = _sliding_matrix(rsi_norm[:pool_end], probe_len)
     W_macd = _sliding_matrix(macd_norm[:pool_end], probe_len)
     W_atr = _sliding_matrix(atr_norm[:pool_end], probe_len)
 
-    if W_price is None:
+    if W_raw is None:
         return []
+
+    w0 = np.where(W_raw[:, :1] == 0.0, 1.0, W_raw[:, :1])
+    W_price = (W_raw / w0 - 1.0) * 100.0
 
     n_cand = len(W_price)
 
@@ -375,15 +390,15 @@ def _find_segments_for_probe(features, probe_len, top_k, min_separation,
     pearson = (WEIGHTS["price"] * p_price + WEIGHTS["volume"] * p_vol +
                WEIGHTS["indicators"] * ((p_rsi + p_macd + p_atr) / 3.0)) + regime_bonus
 
-    # --- DTW (pre-filter: ambil top-N dari Pearson lalu hitung penuh)
+    # --- DTW (pre-filter: ambil top-N dari Pearson lalu hitung penuh dengan W_price yang sudah local-normalized!)
     dtw = np.zeros(n_cand)
     pre_idx = np.argsort(-pearson)[:dtw_prefilter]
     for ci in pre_idx:
-        d_price = _score_from_distance(_dtw_distance(price_p, W_price[ci]))
-        d_vol = _score_from_distance(_dtw_distance(vol_p, W_vol[ci])) if W_vol is not None else 0.0
-        d_rsi = _score_from_distance(_dtw_distance(rsi_p, W_rsi[ci])) if W_rsi is not None else 0.0
-        d_macd = _score_from_distance(_dtw_distance(macd_p, W_macd[ci])) if W_macd is not None else 0.0
-        d_atr = _score_from_distance(_dtw_distance(atr_p, W_atr[ci])) if W_atr is not None else 0.0
+        d_price = _score_from_distance(_dtw_distance(price_p, W_price[ci], scale_invariant=False))
+        d_vol = _score_from_distance(_dtw_distance(vol_p, W_vol[ci], scale_invariant=False)) if W_vol is not None else 0.0
+        d_rsi = _score_from_distance(_dtw_distance(rsi_p, W_rsi[ci], scale_invariant=False)) if W_rsi is not None else 0.0
+        d_macd = _score_from_distance(_dtw_distance(macd_p, W_macd[ci], scale_invariant=False)) if W_macd is not None else 0.0
+        d_atr = _score_from_distance(_dtw_distance(atr_p, W_atr[ci], scale_invariant=False)) if W_atr is not None else 0.0
         dtw[ci] = (WEIGHTS["price"] * d_price + WEIGHTS["volume"] * d_vol +
                    WEIGHTS["indicators"] * ((d_rsi + d_macd + d_atr) / 3.0)) + float(regime_bonus[ci])
 
@@ -576,11 +591,12 @@ def compute_similarity(
     n = len(closes)
     dec_global = _dec(closes[-1])
 
+    eff_dtw_prefilter = 18 if summary_only else 120
     probes = []
     for probe_len in probe_lengths:
         if n < probe_len + eff_min_sep + 10:
             continue
-        segments = _find_segments_for_probe(features, probe_len, top_k, eff_min_sep)
+        segments = _find_segments_for_probe(features, probe_len, top_k, eff_min_sep, dtw_prefilter=eff_dtw_prefilter)
         if not segments:
             continue
 
@@ -675,11 +691,32 @@ def compute_similarity(
         top_starts = [sg["start"] for sg in segments[:top_k]]
         fwd_stats = _forward_projection(closes, top_starts, probe_len, horizon_steps)
 
-        # Ambil sampel forward returns step 10 (atau step terbesar) untuk uji signifikansi p-value
+        # Evaluasi kualitas analog: hitung segmen yang memenuhi min_similarity_score >= 0.70 (Pearson/combined)
+        min_sim_threshold = 0.70
+        qualified_segments = [
+            sg for sg in segments[:top_k]
+            if max((m["score"] for m in sg.get("methods", [])), default=0.0) >= min_sim_threshold
+        ]
+        qualified_count = len(qualified_segments)
+        analog_quality = "OK" if qualified_count >= 10 else "INSUFFICIENT_ANALOGS"
+
+        # Gunakan sampel tervalidasi untuk uji signifikansi bila cukup, atau seluruh sampel + flag INSUFFICIENT_ANALOGS
         ref_step = 10 if 10 in fwd_stats and fwd_stats[10]["n"] >= 3 else max(horizon_steps)
-        ref_returns = fwd_stats.get(ref_step, {}).get("returns", [])
+        if qualified_count >= 10:
+            q_starts = [sg["start"] for sg in qualified_segments]
+            q_fwd = _forward_projection(closes, q_starts, probe_len, [ref_step])
+            ref_returns = q_fwd.get(ref_step, {}).get("returns", [])
+        else:
+            ref_returns = fwd_stats.get(ref_step, {}).get("returns", [])
+
         consensus = _consensus_over_methods(methods, fwd_returns_sample=ref_returns)
         consensus["regime_matched_count"] = regime_matched_cnt
+        consensus["qualified_analogs"] = qualified_count
+        consensus["min_similarity_threshold"] = min_sim_threshold
+        consensus["analog_quality"] = analog_quality
+        if analog_quality == "INSUFFICIENT_ANALOGS":
+            consensus["is_statistically_significant"] = False
+            consensus["statistical_verdict"] = "NEUTRAL (INSUFFICIENT ANALOGS)"
 
         probes.append({
             "probe_len": probe_len,
@@ -735,8 +772,10 @@ def compute_similarity(
         "p_value": best.get("p_value", 1.0),
         "is_statistically_significant": best.get("is_statistically_significant", False),
         "sample_size": best.get("sample_size", 0),
+        "qualified_analogs": best.get("qualified_analogs", 0),
+        "analog_quality": best.get("analog_quality", "OK"),
         "score_bonus": int(round(12 * (2 * best["probability_up"] - 1)))
-        if best["verdict"] != "NEUTRAL" else 0,
+        if (best["verdict"] != "NEUTRAL" and best.get("is_statistically_significant")) else 0,
     }
 
     if summary_only:

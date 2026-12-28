@@ -18,8 +18,48 @@ _quote_cache: dict[str, tuple[dict, float]] = {}
 _last_good_quote: dict[str, tuple[dict, float]] = {}
 _all_tickers_cache: tuple[list[dict], float] = ([], 0.0)
 
-# Adaptive ISP DNS-block circuit state so blocked domains don't stall requests
-_mexc_direct_unreachable_until: float = 0.0
+# Per-endpoint consecutive-failure circuit breaker (gantikan global 120s blackout)
+# Baru aktif setelah 3 kegagalan beruntun dengan exponential backoff: 10s -> 20s -> 45s
+_MEXC_TIMEOUT_SEC = 3.5
+_CB_FAILURE_THRESHOLD = 3
+_CB_BACKOFF_STEPS = (10.0, 20.0, 45.0)
+_endpoint_cb: dict[str, dict] = {}
+_mexc_direct_unreachable_until: float = 0.0  # legacy attr kept at 0.0
+
+
+def is_endpoint_open(endpoint_key: str) -> bool:
+    """Return True jika circuit breaker endpoint ini sedang terbuka (sedang backoff)."""
+    now = time.time()
+    with _cache_lock:
+        st = _endpoint_cb.get(endpoint_key)
+        if not st:
+            return False
+        return now < float(st.get("open_until", 0.0))
+
+
+def record_endpoint_success(endpoint_key: str) -> None:
+    with _cache_lock:
+        _endpoint_cb[endpoint_key] = {
+            "consecutive_failures": 0,
+            "backoff_level": 0,
+            "open_until": 0.0,
+        }
+
+
+def record_endpoint_failure(endpoint_key: str) -> None:
+    now = time.time()
+    with _cache_lock:
+        st = _endpoint_cb.setdefault(
+            endpoint_key,
+            {"consecutive_failures": 0, "backoff_level": 0, "open_until": 0.0},
+        )
+        st["consecutive_failures"] = int(st.get("consecutive_failures", 0)) + 1
+        if st["consecutive_failures"] >= _CB_FAILURE_THRESHOLD:
+            lvl = min(int(st.get("backoff_level", 0)), len(_CB_BACKOFF_STEPS) - 1)
+            wait_sec = _CB_BACKOFF_STEPS[lvl]
+            st["open_until"] = now + wait_sec
+            st["backoff_level"] = min(lvl + 1, len(_CB_BACKOFF_STEPS) - 1)
+            st["consecutive_failures"] = 0
 
 
 def _bounded_set(cache: dict, key: str, value: tuple, max_items: int) -> None:
@@ -43,6 +83,7 @@ MEXC_INTERVAL_MAP = {
     "1h": "Min60",
     "4h": "Hour4",
     "1d": "Day1",
+    "1w": "Week1",
 }
 
 SPOT_INTERVAL_MAP = {
@@ -54,6 +95,7 @@ SPOT_INTERVAL_MAP = {
     "1h": "1h",
     "4h": "4h",
     "1d": "1d",
+    "1w": "1w",
 }
 
 # Katalog 40 Pasangan Kripto Utama MEXC USDT-M Perpetual & Spot
@@ -106,10 +148,10 @@ HTTP_HEADERS = {
 }
 
 _client = httpx.Client(
-    timeout=3.0,
+    timeout=_MEXC_TIMEOUT_SEC,
     headers=HTTP_HEADERS,
     follow_redirects=True,
-    limits=httpx.Limits(max_keepalive_connections=25, max_connections=40),
+    limits=httpx.Limits(max_keepalive_connections=30, max_connections=50),
 )
 
 
@@ -256,21 +298,54 @@ def df_data_status(df: pd.DataFrame, symbol: str = None, interval: str = None) -
 # ---------------------------------------------------------------------------
 def _fetch_mexc_contract_tickers() -> list[dict]:
     """Mencoba mengambil seluruh ticker Futures USDT-M dari MEXC Contract API v1."""
-    global _mexc_direct_unreachable_until
-    now = time.time()
-    if now < _mexc_direct_unreachable_until:
+    ep_key = "mexc_contract_ticker"
+    if is_endpoint_open(ep_key):
         return []
     try:
         url = f"{settings.MEXC_CONTRACT_BASE_URL}/ticker"
-        resp = _client.get(url, timeout=1.5)
+        resp = _client.get(url, timeout=_MEXC_TIMEOUT_SEC)
         if resp.status_code == 200:
             payload = resp.json()
             data = payload.get("data")
             if isinstance(data, list) and len(data) > 0:
+                record_endpoint_success(ep_key)
                 return data
+        record_endpoint_failure(ep_key)
     except Exception:
-        _mexc_direct_unreachable_until = now + 120.0
+        record_endpoint_failure(ep_key)
     return []
+
+
+def _parse_spot_ticker_item(item: dict, f_sym: str, spot_sym: str, now_ts: float, source_label: str) -> dict | None:
+    last_p = float(item.get("lastPrice") or 0.0)
+    if last_p <= 0:
+        return None
+    bid_p = float(item.get("bidPrice") or last_p)
+    ask_p = float(item.get("askPrice") or last_p)
+    mid_p = (bid_p + ask_p) / 2.0 if (bid_p > 0 and ask_p > 0) else last_p
+    quote_vol = float(item.get("quoteVolume") or 0.0)
+    base_vol = float(item.get("volume") or 0.0)
+    if quote_vol <= 0 and base_vol > 0:
+        quote_vol = base_vol * last_p
+    return {
+        "symbol": f_sym,
+        "spot_symbol": spot_sym,
+        "lastPrice": last_p,
+        "fairPrice": round(last_p, price_decimals(last_p)),
+        "indexPrice": round(mid_p, price_decimals(last_p)),
+        "fundingRate": 0.0,
+        "holdVol": 0.0,
+        "derivatives_available": False,
+        "amount24": quote_vol,
+        "volume24": base_vol,
+        "riseFallRate": float(item.get("priceChangePercent") or 0.0) / 100.0,
+        "high24Price": float(item.get("highPrice") or last_p),
+        "lower24Price": float(item.get("lowPrice") or last_p),
+        "bid1": bid_p,
+        "ask1": ask_p,
+        "timestamp": int(item.get("closeTime") or now_ts * 1000),
+        "_source": source_label,
+    }
 
 
 def _fetch_mirror_24hr_tickers() -> list[dict]:
@@ -413,37 +488,40 @@ def fetch_live_quote(symbol: str, force_fresh: bool = False, market_type: str = 
         all_t = fetch_all_mexc_tickers(top_n=250)
         matched = next((t for t in all_t if t["symbol"] == f_sym), None)
 
-    # 2. Panggil endpoint Spot/Mirror spesifik simbol jika mode spot, force_fresh, atau tidak ada di top 250
+    # 2. Untuk mode Spot: MEXC_SPOT_BASE_URL adalah sumber PRIMER, Binance Mirror hanya secondary fallback
+    if matched is None and m_type == "spot" and not is_endpoint_open("mexc_spot_ticker"):
+        try:
+            url = f"{settings.MEXC_SPOT_BASE_URL}/ticker/24hr?symbol={spot_sym}"
+            resp = _client.get(url, timeout=_MEXC_TIMEOUT_SEC)
+            if resp.status_code == 200:
+                item = resp.json()
+                if isinstance(item, dict):
+                    parsed = _parse_spot_ticker_item(item, f_sym, spot_sym, now_ts, "LIVE_OK")
+                    if parsed is not None:
+                        record_endpoint_success("mexc_spot_ticker")
+                        matched = parsed
+                    else:
+                        record_endpoint_failure("mexc_spot_ticker")
+            elif resp.status_code >= 500:
+                record_endpoint_failure("mexc_spot_ticker")
+        except Exception:
+            record_endpoint_failure("mexc_spot_ticker")
+
+    # 3. Secondary fallback ke Live Crypto Mirror (Binance Spot v3) bila MEXC Spot/Futures belum merespons
     if matched is None:
         try:
             url = f"{settings.LIVE_CRYPTO_MIRROR_URL}/ticker/24hr?symbol={spot_sym}"
-            resp = _client.get(url, timeout=2.0)
+            resp = _client.get(url, timeout=2.5)
             if resp.status_code == 200:
                 item = resp.json()
-                last_p = float(item.get("lastPrice") or 0.0)
-                if last_p > 0:
-                    bid_p = float(item.get("bidPrice") or last_p)
-                    ask_p = float(item.get("askPrice") or last_p)
-                    mid_p = (bid_p + ask_p) / 2.0 if (bid_p > 0 and ask_p > 0) else last_p
-                    matched = {
-                        "symbol": f_sym,
-                        "spot_symbol": spot_sym,
-                        "lastPrice": last_p,
-                        "fairPrice": round(last_p, price_decimals(last_p)),
-                        "indexPrice": round(mid_p, price_decimals(last_p)),
-                        "fundingRate": 0.0,
-                        "holdVol": 0.0,
-                        "derivatives_available": False,
-                        "amount24": float(item.get("quoteVolume") or 0.0),
-                        "volume24": float(item.get("volume") or 0.0),
-                        "riseFallRate": float(item.get("priceChangePercent") or 0.0) / 100.0,
-                        "high24Price": float(item.get("highPrice") or last_p),
-                        "lower24Price": float(item.get("lowPrice") or last_p),
-                        "bid1": bid_p,
-                        "ask1": ask_p,
-                        "timestamp": int(item.get("closeTime") or now_ts * 1000),
-                        "_source": "LIVE_OK" if m_type == "spot" else "SPOT_FALLBACK",
-                    }
+                if isinstance(item, dict):
+                    matched = _parse_spot_ticker_item(
+                        item,
+                        f_sym,
+                        spot_sym,
+                        now_ts,
+                        "LIVE_OK" if m_type == "spot" else "SPOT_FALLBACK",
+                    )
         except Exception:
             matched = None
         if matched is None and m_type == "futures" and force_fresh:
@@ -574,6 +652,61 @@ def fetch_live_quotes(symbols: list[str]) -> dict[str, dict]:
     return results
 
 
+def _parse_v3_klines(rows: list, tf_raw: str, limit: int, src_label: str, now_ts: float) -> pd.DataFrame | None:
+    """
+    Parser seragam untuk klines v3 (MEXC Spot API v3 & Binance Mirror v3):
+    - Menstandarkan kolom `Volume` ke Quote Volume dalam USDT (r[7], fallback base * close).
+    - Menyimpan kolom `TakerBuyVol` dalam USDT (r[10], fallback r[9] * close, atau NaN jika tidak ada).
+    """
+    if not isinstance(rows, list) or len(rows) < 15:
+        return None
+    last_c = float(rows[-1][4])
+    dec = price_decimals(last_c)
+    times = []
+    opens, highs, lows, closes, vols, taker_buy_vols = [], [], [], [], [], []
+    for r in rows:
+        open_ts_sec = int(r[0]) // 1000
+        if tf_raw in ("1d", "1w"):
+            times.append(datetime.fromtimestamp(open_ts_sec, tz=timezone.utc).strftime("%Y-%m-%d"))
+        else:
+            times.append(open_ts_sec)
+        o_v = float(r[1])
+        h_v = float(r[2])
+        l_v = float(r[3])
+        c_v = float(r[4])
+        base_v = float(r[5])
+        quote_v = float(r[7]) if (len(r) > 7 and float(r[7] or 0.0) > 0.0) else (base_v * c_v)
+        if len(r) > 10 and r[10] is not None and str(r[10]) != "":
+            tb_quote = float(r[10])
+        elif len(r) > 9 and r[9] is not None and str(r[9]) != "":
+            tb_quote = float(r[9]) * c_v
+        else:
+            tb_quote = np.nan
+        opens.append(o_v)
+        highs.append(h_v)
+        lows.append(l_v)
+        closes.append(c_v)
+        vols.append(quote_v)
+        taker_buy_vols.append(tb_quote)
+
+    df = pd.DataFrame({
+        "Time": times,
+        "Open": np.round(opens, dec),
+        "High": np.round(highs, dec),
+        "Low": np.round(lows, dec),
+        "Close": np.round(closes, dec),
+        "Volume": np.round(vols, 2),
+        "TakerBuyVol": np.round(taker_buy_vols, 2),
+    }).drop_duplicates(subset=["Time"], keep="last").tail(limit).reset_index(drop=True)
+
+    df.attrs["data_source"] = src_label
+    df.attrs["data_status"] = src_label
+    df.attrs["last_updated"] = now_ts
+    df.attrs["volume_unit"] = "USDT_QUOTE"
+    df.attrs["has_taker_buy_vol"] = bool(not pd.isna(df["TakerBuyVol"]).all())
+    return df
+
+
 def fetch_ohlcv(
     symbol: str,
     period: str = "15m",
@@ -584,10 +717,10 @@ def fetch_ohlcv(
     market_type: str = "futures",
 ) -> pd.DataFrame:
     """
-    Mengambil data Kline / OHLCV asli dari MEXC Contract API v1 / Spot API v3
+    Mengambil data Kline / OHLCV asli dari MEXC Contract API v1 / MEXC Spot API v3
     atau Live Exchange Mirror tanpa data sintetis (Zero Synthetic Policy).
+    Volume selalu distandarisasi ke Quote Volume (USDT) dengan kolom TakerBuyVol bila tersedia.
     """
-    global _mexc_direct_unreachable_until
     f_sym = resolve_symbol(symbol, "futures")
     spot_sym = resolve_symbol(symbol, "spot")
     m_type = "spot" if str(market_type or "futures").lower().startswith("spot") else "futures"
@@ -598,6 +731,7 @@ def fetch_ohlcv(
     if tf_raw not in SPOT_INTERVAL_MAP:
         tf_raw = "15m"
 
+    req_limit = min(1000, max(int(limit or 240), 200))
     cache_key = f"{f_sym}_{m_type}_{tf_raw}_{limit}"
     now_ts = time.time()
     ttl = 0.8 if tf_raw == "1s" else (1.5 if tf_raw in ("1m", "5m") else (3.0 if tf_raw in ("15m", "30m") else 8.0))
@@ -612,12 +746,12 @@ def fetch_ohlcv(
             if now_ts - ts < min(ttl, 1.2):
                 return cached_df.copy()
 
-    # 1. Coba MEXC Contract API v1 (/kline/{symbol}?interval=Min15) jika market_type == futures dan tidak terblokir ISP
-    if m_type == "futures" and tf_raw != "1s" and now_ts >= _mexc_direct_unreachable_until:
+    # 1. Mode Futures: Coba MEXC Contract API v1 (/kline/{symbol}?interval=Min15) dengan per-endpoint breaker
+    if m_type == "futures" and tf_raw != "1s" and not is_endpoint_open("mexc_contract_kline"):
         mexc_iv = MEXC_INTERVAL_MAP.get(tf_raw, "Min15")
         try:
             url = f"{settings.MEXC_CONTRACT_BASE_URL}/kline/{f_sym}?interval={mexc_iv}"
-            resp = _client.get(url, timeout=1.5)
+            resp = _client.get(url, timeout=_MEXC_TIMEOUT_SEC)
             if resp.status_code == 200:
                 payload = resp.json()
                 data = payload.get("data", {})
@@ -627,74 +761,75 @@ def fetch_ohlcv(
                 lows = data.get("low", [])
                 closes = data.get("close", [])
                 vols = data.get("vol", [])
+                amounts = data.get("amount", [])
                 if len(closes) >= 15:
+                    record_endpoint_success("mexc_contract_kline")
                     dec = price_decimals(closes[-1])
-                    if tf_raw == "1d":
+                    if tf_raw in ("1d", "1w"):
                         fmt_times = [datetime.fromtimestamp(int(t), tz=timezone.utc).strftime("%Y-%m-%d") for t in times]
                     else:
                         fmt_times = [int(t) for t in times]
+                    closes_arr = np.array(closes, dtype=float)
+                    # Standarisasi Volume ke Quote Volume (USDT): pakai `amount` jika tersedia, else `vol * close`
+                    if isinstance(amounts, list) and len(amounts) == len(closes) and float(np.sum(amounts)) > 0:
+                        quote_vols = np.array(amounts, dtype=float)
+                    else:
+                        quote_vols = np.array(vols, dtype=float) * closes_arr
                     df = pd.DataFrame({
                         "Time": fmt_times,
                         "Open": np.round(np.array(opens, dtype=float), dec),
                         "High": np.round(np.array(highs, dtype=float), dec),
                         "Low": np.round(np.array(lows, dtype=float), dec),
-                        "Close": np.round(np.array(closes, dtype=float), dec),
-                        "Volume": np.round(np.array(vols, dtype=float), 2),
+                        "Close": np.round(closes_arr, dec),
+                        "Volume": np.round(quote_vols, 2),
+                        "TakerBuyVol": np.full(len(closes), np.nan, dtype=float),
                     }).tail(limit).reset_index(drop=True)
                     df.attrs["data_source"] = "LIVE_OK"
                     df.attrs["data_status"] = "LIVE_OK"
                     df.attrs["last_updated"] = now_ts
+                    df.attrs["volume_unit"] = "USDT_QUOTE"
+                    df.attrs["has_taker_buy_vol"] = False
                     with _cache_lock:
                         _bounded_set(_ohlcv_cache, cache_key, (df, now_ts), _MAX_OHLCV_CACHE_ITEMS)
                     return df.copy()
+            elif resp.status_code >= 500:
+                record_endpoint_failure("mexc_contract_kline")
         except Exception:
-            with _cache_lock:
-                _mexc_direct_unreachable_until = now_ts + 120.0
+            record_endpoint_failure("mexc_contract_kline")
 
-    # 2. Live Crypto Spot/Mirror API v3 (/klines?symbol=BTCUSDT&interval=15m&limit=240)
+    # 2. Mode Spot: MEXC Spot API v3 (/klines) sebagai sumber PRIMER
     spot_iv = SPOT_INTERVAL_MAP.get(tf_raw, "15m")
+    if m_type == "spot" and tf_raw != "1s" and not is_endpoint_open("mexc_spot_kline"):
+        try:
+            url = f"{settings.MEXC_SPOT_BASE_URL}/klines?symbol={spot_sym}&interval={spot_iv}&limit={req_limit}"
+            resp = _client.get(url, timeout=_MEXC_TIMEOUT_SEC)
+            if resp.status_code == 200:
+                df = _parse_v3_klines(resp.json(), tf_raw, limit, "LIVE_OK", now_ts)
+                if df is not None:
+                    record_endpoint_success("mexc_spot_kline")
+                    with _cache_lock:
+                        _bounded_set(_ohlcv_cache, cache_key, (df, now_ts), _MAX_OHLCV_CACHE_ITEMS)
+                    return df.copy()
+            elif resp.status_code >= 500:
+                record_endpoint_failure("mexc_spot_kline")
+        except Exception:
+            record_endpoint_failure("mexc_spot_kline")
+
+    # 3. Secondary Fallback: Live Crypto Mirror API v3 (/klines) — membawa r[10] TakerBuyQuoteVol riil!
     try:
-        url = f"{settings.LIVE_CRYPTO_MIRROR_URL}/klines?symbol={spot_sym}&interval={spot_iv}&limit={min(500, max(limit, 200))}"
-        resp = _client.get(url, timeout=3.0)
+        url = f"{settings.LIVE_CRYPTO_MIRROR_URL}/klines?symbol={spot_sym}&interval={spot_iv}&limit={req_limit}"
+        resp = _client.get(url, timeout=3.5)
         if resp.status_code == 200:
-            rows = resp.json()
-            if isinstance(rows, list) and len(rows) >= 15:
-                last_c = float(rows[-1][4])
-                dec = price_decimals(last_c)
-                times = []
-                opens, highs, lows, closes, vols = [], [], [], [], []
-                for r in rows:
-                    open_ts_sec = int(r[0]) // 1000
-                    if tf_raw == "1d":
-                        times.append(datetime.fromtimestamp(open_ts_sec, tz=timezone.utc).strftime("%Y-%m-%d"))
-                    else:
-                        times.append(open_ts_sec)
-                    opens.append(float(r[1]))
-                    highs.append(float(r[2]))
-                    lows.append(float(r[3]))
-                    closes.append(float(r[4]))
-                    vols.append(float(r[7]) if len(r) > 7 and float(r[7]) > 0 else float(r[5]))
-
-                df = pd.DataFrame({
-                    "Time": times,
-                    "Open": np.round(opens, dec),
-                    "High": np.round(highs, dec),
-                    "Low": np.round(lows, dec),
-                    "Close": np.round(closes, dec),
-                    "Volume": np.round(vols, 2),
-                }).drop_duplicates(subset=["Time"], keep="last").tail(limit).reset_index(drop=True)
-
-                src_label = "LIVE_OK" if m_type == "spot" else "SPOT_FALLBACK"
-                df.attrs["data_source"] = src_label
-                df.attrs["data_status"] = src_label
-                df.attrs["last_updated"] = now_ts
+            src_label = "LIVE_OK" if m_type == "spot" else "SPOT_FALLBACK"
+            df = _parse_v3_klines(resp.json(), tf_raw, limit, src_label, now_ts)
+            if df is not None:
                 with _cache_lock:
                     _bounded_set(_ohlcv_cache, cache_key, (df, now_ts), _MAX_OHLCV_CACHE_ITEMS)
                 return df.copy()
     except Exception:
         pass
 
-    # 3. Fallback ke cache terakhir jika masih ada (dengan penanda usia data jujur untuk Circuit Breaker)
+    # 4. Fallback ke cache terakhir jika masih ada (dengan penanda usia data jujur untuk Circuit Breaker)
     with _cache_lock:
         stale_entry = _ohlcv_cache.get(cache_key)
     if stale_entry is not None:
@@ -706,7 +841,7 @@ def fetch_ohlcv(
         return df_copy
 
     # Jika tidak ada data sama sekali, kembalikan DataFrame kosong (Tanpa Data Sintetis!)
-    empty_df = pd.DataFrame(columns=["Time", "Open", "High", "Low", "Close", "Volume"])
+    empty_df = pd.DataFrame(columns=["Time", "Open", "High", "Low", "Close", "Volume", "TakerBuyVol"])
     empty_df.attrs["data_source"] = "STALE_HALTED"
     empty_df.attrs["last_updated"] = None
     return empty_df

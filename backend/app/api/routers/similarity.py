@@ -1,9 +1,15 @@
 from fastapi import APIRouter, HTTPException, Query
 import asyncio
+import threading
+import time
 from app.services.market_data import fetch_ohlcv, resolve_symbol
 from app.services.similarity_engine import compute_similarity
 
 router = APIRouter(prefix="/analysis", tags=["Historical Similarity (Layer 3)"])
+
+_sim_cache_lock = threading.RLock()
+_sim_cache: dict[str, tuple[dict, float]] = {}
+_SIM_CACHE_TTL = 60.0
 
 
 @router.get("/{symbol}/similarity")
@@ -14,10 +20,10 @@ async def get_similarity(
     top_k: int = Query(30, ge=5, le=50, description="Jumlah analogi historis (default K=30)"),
 ):
     """
-    ATRED v3.0 Historical Similarity Engine (Layer 3):
-    Membandingkan window harga terakhir (probe) dengan seluruh segmen historis
-    menggunakan K=30 sampel, Pre-Filter Rezim EMA-200, dan Uji Signifikansi
-    Statistik Wilcoxon / One-Sample t-test (p-value < 0.05).
+    ATRED v3.1 Historical Similarity Engine (Layer 3):
+    Membandingkan window harga terakhir (probe) dengan 800 bar historis
+    menggunakan DTW local-normalized (shift-invariant), K=30 sampel dengan
+    quality gate >= 0.70, Pre-Filter Rezim EMA-200, dan Uji Wilcoxon/t-test (p < 0.05).
     """
     resolved_sym = resolve_symbol(symbol, "futures")
 
@@ -27,9 +33,17 @@ async def get_similarity(
     else:
         interval = "1h"
 
+    cache_key = f"{resolved_sym}:{interval}:{top_k}"
+    now_ts = time.time()
+    with _sim_cache_lock:
+        if cache_key in _sim_cache:
+            cached_res, ts = _sim_cache[cache_key]
+            if (now_ts - ts) < _SIM_CACHE_TTL:
+                return cached_res
+
     try:
         df = await asyncio.to_thread(
-            fetch_ohlcv, resolved_sym, period=period, interval=interval, force_live=True, limit=500
+            fetch_ohlcv, resolved_sym, period=period, interval=interval, force_live=True, limit=800
         )
     except Exception:
         df = None
@@ -37,7 +51,7 @@ async def get_similarity(
     if df is None or df.empty or len(df) < 60:
         try:
             df = await asyncio.to_thread(
-                fetch_ohlcv, resolved_sym, period="max", interval="1h", force_live=True, limit=500
+                fetch_ohlcv, resolved_sym, period="max", interval="1h", force_live=True, limit=800
             )
             timeframe = "1h"
         except Exception:
@@ -68,7 +82,14 @@ async def get_similarity(
         "p_value": best_summary.get("p_value", 1.0),
         "is_statistically_significant": best_summary.get("is_statistically_significant", False),
         "sample_size": best_summary.get("sample_size", top_k),
+        "qualified_analogs": best_summary.get("qualified_analogs", 0),
+        "analog_quality": best_summary.get("analog_quality", "OK"),
         "confidence": best_summary.get("confidence", 0.5),
     }
+
+    with _sim_cache_lock:
+        if len(_sim_cache) >= 128 and cache_key not in _sim_cache:
+            _sim_cache.pop(next(iter(_sim_cache)), None)
+        _sim_cache[cache_key] = (result, now_ts)
 
     return result
